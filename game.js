@@ -35,6 +35,7 @@
       free_coins: { on: true, cooldownSec: 300, dailyLimit: 12 },   // shop: +150 coins
       headstart:  { on: true, cooldownSec: 180, dailyLimit: 10 },   // start with a Jet Hose dash
       daily_x2:   { on: true, dailyLimit: 1 },                      // double the daily gift
+      try_crew:   { on: true, cooldownSec: 180, dailyLimit: 10 },   // try a locked firefighter for one run
       between_levels: { on: true }                                  // interstitial only on RETRY / back to menu
     }
   });
@@ -135,13 +136,102 @@
   const upLv = (id) => (S.ups[id] || 0);
   const upVal = (id) => UPS.find(u => u.id === id).val(upLv(id));
   const upCost = (u) => Math.round(u.base * Math.pow(u.mul, upLv(u.id)) / 10) * 10;
+  // ---------- Fire crew (24 firefighters, each with a little perk) ----------
+  // perk kinds: tank/power (+%), range (+m), magnet/shield/x2/foam (+s), coins (+% coins), catcoin (+coins per kitty),
+  //             catwin (+% kitties from windows), startshield/startmagnet (s at start), heart (+1), startdash (s of Jet Hose)
+  const TONES = ['#ffd8b8', '#f2bc94', '#d89a6a', '#b07a50', '#8a5634'];
+  const CREW = [
+    { id: 'riley',  name: 'Rookie Riley',  rar: 0, price: 0,     coat: ['#ff5a4a', '#d0301e'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffe878', tone: 0, hair: '#7a4a2a', acc: 'none',     perk: 'coins', pv: 0.03 },
+    { id: 'max',    name: 'Max Splash',    rar: 0, price: 400,   coat: ['#4a8aff', '#2a5ad0'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffe878', tone: 2, hair: '#2a1a10', acc: 'goggles',  perk: 'tank', pv: 0.10 },
+    { id: 'lily',   name: 'Lily Puddle',   rar: 0, price: 600,   coat: ['#ff7ab0', '#d84a88'], helm: ['#ffffff', '#c8d0dc'], stripe: '#fff3a0', tone: 0, hair: '#e8b040', acc: 'ponytail', perk: 'catcoin', pv: 4 },
+    { id: 'theo',   name: 'Theo Drizzle',  rar: 0, price: 800,   coat: ['#5ac86a', '#2a9a44'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffe878', tone: 3, hair: '#1a1010', acc: 'none',     perk: 'range', pv: 1.0 },
+    { id: 'zoe',    name: 'Zoe Sprinkle',  rar: 0, price: 1000,  coat: ['#ffb03a', '#e07a10'], helm: ['#ff5a4a', '#c8301e'], stripe: '#ffffff', tone: 1, hair: '#c85a2a', acc: 'bow',      perk: 'magnet', pv: 2 },
+    { id: 'omar',   name: 'Omar Mist',     rar: 0, price: 1300,  coat: ['#8a7aff', '#5a4ad0'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffe878', tone: 3, hair: '#1a1010', acc: 'scarf',    perk: 'power', pv: 0.10 },
+    { id: 'pip',    name: 'Pip Bubbles',   rar: 0, price: 1600,  coat: ['#3ac8c8', '#1a9a9a'], helm: ['#ffffff', '#c8d0dc'], stripe: '#fff3a0', tone: 0, hair: '#e8d8a0', acc: 'star',     perk: 'x2', pv: 2 },
+    { id: 'kiko',   name: 'Kiko Rain',     rar: 0, price: 2000,  coat: ['#ff5a4a', '#d0301e'], helm: ['#4a8aff', '#2a5ad0'], stripe: '#ffe878', tone: 1, hair: '#1a1010', acc: 'ears',     perk: 'catwin', pv: 0.12 },
+    { id: 'gus',    name: 'Gus Gusher',    rar: 1, price: 2600,  coat: ['#c8a07a', '#9a7450'], helm: ['#ff8a2a', '#d0601a'], stripe: '#ffe878', tone: 4, hair: '#1a1010', acc: 'goggles',  perk: 'shield', pv: 3 },
+    { id: 'nina',   name: 'Nina Nozzle',   rar: 1, price: 3200,  coat: ['#e85aff', '#a83ad0'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffffff', tone: 2, hair: '#3a1a10', acc: 'ponytail', perk: 'foam', pv: 2 },
+    { id: 'bo',     name: 'Bo Bucket',     rar: 1, price: 4000,  coat: ['#ff5a4a', '#d0301e'], helm: ['#ffffff', '#c8d0dc'], stripe: '#4a8aff', tone: 0, hair: '#e8b040', acc: 'flower',   perk: 'startmagnet', pv: 10 },
+    { id: 'ada',    name: 'Ada Aqua',      rar: 1, price: 5000,  coat: ['#2a8ae0', '#1a5aa8'], helm: ['#5ae0ff', '#2aa8d0'], stripe: '#ffffff', tone: 3, hair: '#1a1010', acc: 'goggles',  perk: 'tank', pv: 0.22 },
+    { id: 'finn',   name: 'Finn Flood',    rar: 1, price: 6200,  coat: ['#3a6a3a', '#244a24'], helm: ['#ffd23a', '#e09a10'], stripe: '#ff8a2a', tone: 1, hair: '#c85a2a', acc: 'scarf',    perk: 'range', pv: 2.2 },
+    { id: 'mia',    name: 'Mia Monsoon',   rar: 1, price: 7500,  coat: ['#ffd23a', '#e0a010'], helm: ['#ff5a4a', '#c8301e'], stripe: '#ffffff', tone: 2, hair: '#2a1a10', acc: 'bow',      perk: 'coins', pv: 0.10 },
+    { id: 'rex',    name: 'Rex Rapids',    rar: 2, price: 9500,  coat: ['#2a2a3a', '#14141e'], helm: ['#ff5a4a', '#c8301e'], stripe: '#ffd23a', tone: 4, hair: '#1a1010', acc: 'star',     perk: 'power', pv: 0.25 },
+    { id: 'suki',   name: 'Suki Spray',    rar: 2, price: 12000, coat: ['#ff9ad8', '#e05aa8'], helm: ['#c8a8ff', '#8a5ae0'], stripe: '#ffffff', tone: 1, hair: '#1a1010', acc: 'ears',     perk: 'startshield', pv: 12 },
+    { id: 'hugo',   name: 'Hugo Hydro',    rar: 2, price: 15000, coat: ['#e8e8f0', '#a8a8b8'], helm: ['#ffd23a', '#e09a10'], stripe: '#ff5a4a', tone: 0, hair: '#7a4a2a', acc: 'crown',    perk: 'coins', pv: 0.18 },
+    { id: 'ivy',    name: 'Ivy Icewater',  rar: 2, price: 19000, coat: ['#9ae0ff', '#4ab0e0'], helm: ['#ffffff', '#c8d0dc'], stripe: '#2a5ad0', tone: 0, hair: '#f0f0ff', acc: 'ponytail', perk: 'foam', pv: 4 },
+    // Kitty Club: unlocked by the number of kitties you have rescued (never sold)
+    { id: 'whisk',  name: 'Whiskers Wade', rar: 1, cats: 30,     coat: ['#ffb04a', '#e07a1a'], helm: ['#ffd23a', '#e09a10'], stripe: '#ffffff', tone: 2, hair: '#c85a2a', acc: 'ears',     perk: 'catcoin', pv: 8 },
+    { id: 'paws',   name: 'Paws Patterson',rar: 1, cats: 80,     coat: ['#f4f0ea', '#c8beb0'], helm: ['#ff8ab0', '#e05a88'], stripe: '#ff8ab0', tone: 3, hair: '#1a1010', acc: 'bow',      perk: 'catwin', pv: 0.25 },
+    { id: 'mittens',name: 'Captain Mittens',rar: 2, cats: 160,   coat: ['#5a5a66', '#34343e'], helm: ['#ffd23a', '#e09a10'], stripe: '#ff5a4a', tone: 1, hair: '#2a1a10', acc: 'ears',     perk: 'startdash', pv: 2.5 },
+    { id: 'tiger',  name: 'Tiger Tess',    rar: 2, cats: 300,    coat: ['#ff8a2a', '#d05a10'], helm: ['#2a2a3a', '#14141e'], stripe: '#2a2a3a', tone: 4, hair: '#1a1010', acc: 'ears',     perk: 'heart', pv: 1 },
+    { id: 'luna',   name: 'Luna Cloudburst',rar: 3, cats: 500,   coat: ['#3a2a7a', '#1e1450'], helm: ['#c8a8ff', '#8a5ae0'], stripe: '#fff3a0', tone: 2, hair: '#f0f0ff', acc: 'crown',    perk: 'startdash', pv: 4 },
+    { id: 'blaze',  name: 'Chief Splashbeard', rar: 3, price: 30000, coat: ['#ff3a2a', '#a8140a'], helm: ['#ffe878', '#e0b010'], stripe: '#ffffff', tone: 1, hair: '#e8e8e8', acc: 'crown', perk: 'heart', pv: 1 }
+  ];
+  const RAR = [{ n: 'Common', c: '#6a8aa8' }, { n: 'Rare', c: '#2a8ae0' }, { n: 'Epic', c: '#9a4ae0' }, { n: 'Legend', c: '#e08a10' }];
+  const CREW_MAXLV = 5;
+  const PERK_TXT = {
+    tank: (v) => '+' + Math.round(v * 100) + '% water tank', power: (v) => '+' + Math.round(v * 100) + '% hose power', range: (v) => '+' + v.toFixed(1) + ' m hose reach',
+    magnet: (v) => '+' + v.toFixed(1) + ' s magnet', shield: (v) => '+' + v.toFixed(1) + ' s helmet', x2: (v) => '+' + v.toFixed(1) + ' s x2 coins', foam: (v) => '+' + v.toFixed(1) + ' s foam',
+    coins: (v) => '+' + Math.round(v * 100) + '% coins every run', catcoin: (v) => '+' + Math.round(v) + ' coins per kitty', catwin: (v) => '+' + Math.round(v * 100) + '% kitties from windows',
+    startshield: (v) => 'Starts with a helmet (' + Math.round(v) + ' s)', startmagnet: (v) => 'Starts with a magnet (' + Math.round(v) + ' s)',
+    heart: () => '+1 heart every run', startdash: (v) => 'Free Jet Hose at start (' + v.toFixed(1) + ' s)'
+  };
+  const crewById = (id) => CREW.find(c => c.id === id) || CREW[0];
+  // level k (1..5) multiplies the perk: x1, x1.3, x1.6, x1.9, x2.2 (heart stays +1)
+  const perkAt = (c, lv) => c.perk === 'heart' ? 1 : c.pv * (1 + 0.3 * (lv - 1));
+  const crewLvCost = (c, lv) => Math.round((250 + (c.price || (c.cats || 0) * 60) * 0.4) * Math.pow(1.85, lv - 1) / 10) * 10; // cost to go lv -> lv+1
+
+  // ---------- Kitty shelter (24 breeds) ----------
+  // pat: plain / tabby / spots / tux / points / calico; acc: none / bow / collar / bell; rar: 0 common, 1 rare, 2 epic; zone: -1 anywhere or zone index
+  const BREEDS = [
+    { n: 'Orange Tabby', c: ['#ffb04a', '#e07a1a'], pat: 'tabby', rar: 0, zone: -1 },
+    { n: 'Snowball', c: ['#f8f4ee', '#d0c8bc'], pat: 'plain', rar: 0, zone: -1 },
+    { n: 'Smokey', c: ['#6a6a76', '#3e3e4a'], pat: 'plain', rar: 0, zone: -1 },
+    { n: 'Biscuit', c: ['#d8b088', '#a87e56'], pat: 'tabby', rar: 0, zone: -1 },
+    { n: 'Tuxedo', c: ['#3a3a44', '#1e1e26'], pat: 'tux', rar: 0, zone: -1 },
+    { n: 'Pumpkin Spice', c: ['#ff9a3a', '#d0601a'], pat: 'spots', rar: 0, zone: 0, acc: 'collar' },
+    { n: 'Dock Sailor', c: ['#f4f0ea', '#c8beb0'], pat: 'tux', rar: 0, zone: 1, acc: 'collar' },
+    { n: 'Pine Cone', c: ['#a8784a', '#7a5030'], pat: 'tabby', rar: 0, zone: 2 },
+    { n: 'Silver Mittens', c: ['#c8ccd8', '#8a90a0'], pat: 'tux', rar: 0, zone: -1 },
+    { n: 'Butterscotch', c: ['#ffd888', '#e0a850'], pat: 'plain', rar: 0, zone: -1, acc: 'bow' },
+    { n: 'Calico Cuddles', c: ['#f8f0e4', '#d8c8b0'], pat: 'calico', rar: 1, zone: -1 },
+    { n: 'Siamese Sky', c: ['#f4e8d4', '#d8c4a4'], pat: 'points', rar: 1, zone: -1, eye: '#3a8ae0' },
+    { n: 'Midnight', c: ['#2a2a36', '#141420'], pat: 'plain', rar: 1, zone: 5, eye: '#ffd23a' },
+    { n: 'Ginger Snap', c: ['#ff8a3a', '#c8501a'], pat: 'spots', rar: 1, zone: -1, acc: 'bell' },
+    { n: 'City Stripe', c: ['#9a9aa8', '#6a6a7a'], pat: 'tabby', rar: 1, zone: 3, acc: 'collar' },
+    { n: 'Lava Lynx', c: ['#e8a060', '#b0602a'], pat: 'spots', rar: 1, zone: 4, eye: '#3ac86a' },
+    { n: 'Honey Bun', c: ['#ffe0a0', '#f0b860'], pat: 'tabby', rar: 1, zone: -1, acc: 'bow' },
+    { n: 'Bluebell', c: ['#9aa8c8', '#6a789a'], pat: 'plain', rar: 1, zone: -1, eye: '#ffb03a', acc: 'bell' },
+    { n: 'Cotton Candy', c: ['#ffd0e8', '#f0a0c8'], pat: 'plain', rar: 2, zone: -1, acc: 'bow' },
+    { n: 'Lucky Patches', c: ['#f8f0e4', '#d8c8b0'], pat: 'calico', rar: 2, zone: 1, acc: 'bell' },
+    { n: 'Royal Fluff', c: ['#f4e8d4', '#c8b088'], pat: 'points', rar: 2, zone: 3, eye: '#3a8ae0', acc: 'crown' },
+    { n: 'Forest Ghost', c: ['#e8f4e8', '#b0c8b0'], pat: 'tux', rar: 2, zone: 2, eye: '#3ac86a' },
+    { n: 'Ember Kitten', c: ['#ff6a3a', '#c8301a'], pat: 'tabby', rar: 2, zone: 4, acc: 'collar' },
+    { n: 'Starry Night', c: ['#3a3a7a', '#1e1e4a'], pat: 'spots', rar: 2, zone: 5, eye: '#ffd23a', acc: 'crown', star: true }
+  ];
+  const BREED_W = [10, 3, 1];
+  const SHELTER_GOALS = [{ n: 6, r: 300 }, { n: 12, r: 1000 }, { n: 18, r: 2500 }, { n: 24, r: 6000 }];
+  function pickBreed(d) {
+    const zi = Math.floor(Math.max(0, d) / ZLEN) % ZONES.length;
+    let tot = 0; const ok = [];
+    BREEDS.forEach((b, i) => { if (b.zone === -1 || b.zone === zi) { const w = BREED_W[b.rar] * (b.zone === zi ? 2.5 : 1); ok.push([i, w]); tot += w; } });
+    let r = Math.random() * tot; for (const [i, w] of ok) { r -= w; if (r <= 0) return i; } return 0;
+  }
+
+  const SIL_BREED = { c: ['#8a94a8', '#6a7488'], pat: 'plain' }; let catSil = false;
 
   // ---------- Save ----------
   const S = {
     coins: store.get('coins', 0), cats: store.get('cats', 0), best: store.get('best', 0), ups: store.get('ups', {}),
     runs: store.get('runs', 0), tut: store.get('tut', 0), totalDist: store.get('totalDist', 0), fires: store.get('fires', 0),
-    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires']) store.set(k, this[k]); }
+    crew: store.get('crew', { riley: 1 }), sel: store.get('sel', 'riley'), kit: store.get('kit', null), goals: store.get('goals', []),
+    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires', 'crew', 'sel', 'kit', 'goals']) store.set(k, this[k]); }
   };
+  // migration from stage 1 saves: kitties rescued before the shelter existed become common breeds
+  if (!S.kit) { S.kit = {}; for (let i = 0; i < Math.min(S.cats, 60); i++) { const b = i % 5; S.kit[b] = (S.kit[b] || 0) + 1; } S.save(); }
+  if (!S.crew.riley) S.crew.riley = 1;
+  if (!S.crew[S.sel]) S.sel = 'riley';
+  let trial = null; // crew member tried for one run (rewarded ad)
   const todayStr = () => new Date().toISOString().slice(0, 10);
   const daily = store.get('daily', { day: '', claimed: false, doubled: false });
   if (daily.day !== todayStr()) { daily.day = todayStr(); daily.claimed = false; daily.doubled = false; }
@@ -197,7 +287,7 @@
     g.restore();
   }
   function button(id, x, y, w, h, label, o = {}) {
-    buttons.push({ id, x, y, w, h });
+    buttons.push({ id, x, y, w, h, clip: listClip });
     const hov = hover && hover.x > x && hover.x < x + w && hover.y > y && hover.y < y + h;
     const c = o.color || ['#ffe36a', '#ffb020'];
     g.fillStyle = 'rgba(0,0,0,0.25)'; rr(x, y + 3, w, h, h * 0.3); g.fill();
@@ -219,10 +309,10 @@
 
   // ---------- Sprites ----------
   const CAT_COLS = [['#ffb04a', '#e07a1a'], ['#f4f0ea', '#c8beb0'], ['#5a5a66', '#34343e'], ['#c8a07a', '#9a7450'], ['#f8d8a8', '#e0a860'], ['#8a8a9a', '#5a5a6a']];
-  const SKIN = { coat: ['#ff5a4a', '#d0301e'], helmet: ['#ffd23a', '#e09a10'], stripe: '#ffe878', pants: '#3a3a5a', face: '#ffd0a8' };
 
   // firefighter seen from behind; (x,y) = feet on screen, s = px per metre
   function drawRunner(x, y, s, r) {
+    const C = crewById(r.crew || S.sel), SKIN = { coat: C.coat, helmet: C.helm, stripe: C.stripe, pants: '#3a3a5a', face: TONES[C.tone] };
     const ph = r.phase, onGround = r.y <= 0.01, sliding = r.slide > 0;
     const blink = r.inv > 0 && Math.floor(t * 14) % 2 === 0;
     g.save(); g.translate(x, y); g.scale(s / 100, s / 100); // 100 units = 1 m
@@ -268,6 +358,7 @@
     g.beginPath(); g.arc(0, hy - 4, 40, Math.PI, TAU); g.lineTo(40, hy + 2); g.lineTo(-40, hy + 2); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.ellipse(-16, hy - 26, 12, 7, -0.5, 0, TAU); g.fill();
     g.strokeStyle = SKIN.helmet[1]; g.lineWidth = 6; g.beginPath(); g.moveTo(0, hy - 44); g.lineTo(0, hy - 2); g.stroke();
+    runnerAcc(C, hy);
     if (r.shield > 0) { g.globalAlpha = 0.35 + Math.sin(t * 6) * 0.1; g.fillStyle = '#8ad8ff'; g.beginPath(); g.ellipse(0, -110, 92, 140, 0, 0, TAU); g.fill(); g.globalAlpha = 1; g.strokeStyle = 'rgba(200,240,255,0.9)'; g.lineWidth = 5; g.stroke(); }
     g.restore();
   }
@@ -295,30 +386,111 @@
   }
   function drawCat(x, y, s, c, ph) {
     const k = s * 0.55; if (k < 1.5) return;
-    const [c1, c2] = CAT_COLS[c % CAT_COLS.length];
+    const B = catSil ? SIL_BREED : (BREEDS[(c | 0) % BREEDS.length] || BREEDS[0]), [c1, c2] = B.c, dark = shade(c2, 0.7);
     g.save(); g.translate(x, y);
-    g.strokeStyle = '#3a2010'; g.lineWidth = Math.max(1, k * 0.06);
+    const lw = Math.max(1, k * 0.05);
     // tail
-    g.strokeStyle = c2; g.lineWidth = Math.max(2, k * 0.12); g.lineCap = 'round'; g.beginPath(); g.moveTo(k * 0.3, -k * 0.15); g.quadraticCurveTo(k * 0.75, -k * 0.2, k * 0.6 + Math.sin(t * 4 + ph) * k * 0.15, -k * 0.7); g.stroke(); g.lineCap = 'butt';
-    g.strokeStyle = '#3a2010'; g.lineWidth = Math.max(1, k * 0.05);
-    g.fillStyle = lgV(-k * 0.8, 0, [c1, c2]); g.beginPath(); g.ellipse(0, -k * 0.35, k * 0.38, k * 0.38, 0, 0, TAU); g.fill(); g.stroke();
+    g.strokeStyle = B.pat === 'points' ? shade(c2, 0.55) : c2; g.lineWidth = Math.max(2, k * 0.12); g.lineCap = 'round'; g.beginPath(); g.moveTo(k * 0.3, -k * 0.15); g.quadraticCurveTo(k * 0.75, -k * 0.2, k * 0.6 + Math.sin(t * 4 + ph) * k * 0.15, -k * 0.7); g.stroke(); g.lineCap = 'butt';
+    // body
+    g.strokeStyle = '#3a2010'; g.lineWidth = lw;
+    g.fillStyle = lgV(-k * 0.8, 0, [c1, c2]); g.beginPath(); g.ellipse(0, -k * 0.35, k * 0.38, k * 0.38, 0, 0, TAU); g.fill();
+    if (k > 4) {
+      g.save(); g.beginPath(); g.ellipse(0, -k * 0.35, k * 0.38, k * 0.38, 0, 0, TAU); g.clip();
+      if (B.pat === 'tabby') { g.strokeStyle = dark; g.lineWidth = k * 0.07; for (let i = -1; i <= 1; i++) { g.beginPath(); g.moveTo(-k * 0.4, -k * 0.35 + i * k * 0.16); g.quadraticCurveTo(-k * 0.15, -k * 0.42 + i * k * 0.16, -k * 0.05, -k * 0.35 + i * k * 0.16); g.stroke(); g.beginPath(); g.moveTo(k * 0.4, -k * 0.35 + i * k * 0.16); g.quadraticCurveTo(k * 0.15, -k * 0.42 + i * k * 0.16, k * 0.05, -k * 0.35 + i * k * 0.16); g.stroke(); } }
+      else if (B.pat === 'spots') { g.fillStyle = B.star ? '#ffe878' : dark; for (const [sx, sy, sr] of [[-0.2, -0.5, 0.08], [0.18, -0.28, 0.07], [-0.1, -0.18, 0.06], [0.22, -0.55, 0.05]]) { g.beginPath(); g.arc(sx * k, sy * k, sr * k, 0, TAU); g.fill(); } }
+      else if (B.pat === 'tux') { g.fillStyle = '#fbfbff'; g.beginPath(); g.ellipse(0, -k * 0.25, k * 0.17, k * 0.3, 0, 0, TAU); g.fill(); }
+      else if (B.pat === 'calico') { g.fillStyle = '#ff9a3a'; g.beginPath(); g.ellipse(-k * 0.2, -k * 0.5, k * 0.18, k * 0.13, 0.4, 0, TAU); g.fill(); g.fillStyle = '#3a3036'; g.beginPath(); g.ellipse(k * 0.22, -k * 0.24, k * 0.16, k * 0.12, -0.3, 0, TAU); g.fill(); }
+      else if (B.pat === 'points') { g.fillStyle = shade(c2, 0.55); g.fillRect(-k * 0.4, -k * 0.08, k * 0.8, k * 0.12); }
+      g.restore();
+    }
+    g.strokeStyle = '#3a2010'; g.lineWidth = lw; g.beginPath(); g.ellipse(0, -k * 0.35, k * 0.38, k * 0.38, 0, 0, TAU); g.stroke();
     // head
     const hy = -k * 0.9 + Math.sin(t * 3 + ph) * k * 0.02;
-    g.fillStyle = c1; g.beginPath(); g.moveTo(-k * 0.34, hy - k * 0.05); g.lineTo(-k * 0.3, hy - k * 0.42); g.lineTo(-k * 0.1, hy - k * 0.25); g.lineTo(k * 0.1, hy - k * 0.25); g.lineTo(k * 0.3, hy - k * 0.42); g.lineTo(k * 0.34, hy - k * 0.05); g.quadraticCurveTo(k * 0.38, hy + k * 0.3, 0, hy + k * 0.28); g.quadraticCurveTo(-k * 0.38, hy + k * 0.3, -k * 0.34, hy - k * 0.05); g.closePath(); g.fill(); g.stroke();
+    const headPath = () => { g.beginPath(); g.moveTo(-k * 0.34, hy - k * 0.05); g.lineTo(-k * 0.3, hy - k * 0.42); g.lineTo(-k * 0.1, hy - k * 0.25); g.lineTo(k * 0.1, hy - k * 0.25); g.lineTo(k * 0.3, hy - k * 0.42); g.lineTo(k * 0.34, hy - k * 0.05); g.quadraticCurveTo(k * 0.38, hy + k * 0.3, 0, hy + k * 0.28); g.quadraticCurveTo(-k * 0.38, hy + k * 0.3, -k * 0.34, hy - k * 0.05); g.closePath(); };
+    g.fillStyle = c1; headPath(); g.fill();
+    if (k > 4) {
+      g.save(); headPath(); g.clip();
+      if (B.pat === 'tabby') { g.strokeStyle = dark; g.lineWidth = k * 0.05; for (const sx of [-0.08, 0, 0.08]) { g.beginPath(); g.moveTo(sx * k, hy - k * 0.24); g.lineTo(sx * k * 0.6, hy - k * 0.1); g.stroke(); } }
+      else if (B.pat === 'tux') { g.fillStyle = '#fbfbff'; g.beginPath(); g.ellipse(0, hy + k * 0.17, k * 0.17, k * 0.12, 0, 0, TAU); g.fill(); }
+      else if (B.pat === 'points') { g.fillStyle = shade(c2, 0.55); g.beginPath(); g.ellipse(0, hy + k * 0.1, k * 0.16, k * 0.16, 0, 0, TAU); g.fill(); g.beginPath(); g.moveTo(-k * 0.34, hy - k * 0.1); g.lineTo(-k * 0.3, hy - k * 0.45); g.lineTo(-k * 0.12, hy - k * 0.25); g.fill(); g.beginPath(); g.moveTo(k * 0.34, hy - k * 0.1); g.lineTo(k * 0.3, hy - k * 0.45); g.lineTo(k * 0.12, hy - k * 0.25); g.fill(); }
+      else if (B.pat === 'calico') { g.fillStyle = '#ff9a3a'; g.beginPath(); g.ellipse(-k * 0.2, hy - k * 0.15, k * 0.16, k * 0.14, 0, 0, TAU); g.fill(); g.fillStyle = '#3a3036'; g.beginPath(); g.ellipse(k * 0.22, hy - k * 0.18, k * 0.13, k * 0.12, 0, 0, TAU); g.fill(); }
+      g.restore();
+    }
+    g.strokeStyle = '#3a2010'; g.lineWidth = lw; headPath(); g.stroke();
     g.fillStyle = '#ff9ab0'; g.beginPath(); g.moveTo(-k * 0.26, hy - k * 0.12); g.lineTo(-k * 0.24, hy - k * 0.32); g.lineTo(-k * 0.14, hy - k * 0.2); g.fill(); g.beginPath(); g.moveTo(k * 0.26, hy - k * 0.12); g.lineTo(k * 0.24, hy - k * 0.32); g.lineTo(k * 0.14, hy - k * 0.2); g.fill();
     const blink = ((t * 0.5 + ph) % 3) < 0.12;
-    g.fillStyle = '#2a1a10'; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * k * 0.13, hy + k * 0.02, k * 0.05, blink ? k * 0.01 : k * 0.07, 0, 0, TAU); g.fill(); }
+    for (const sx of [-1, 1]) {
+      if (B.eye && !blink && k > 6) { g.fillStyle = B.eye; g.beginPath(); g.ellipse(sx * k * 0.13, hy + k * 0.02, k * 0.065, k * 0.08, 0, 0, TAU); g.fill(); }
+      g.fillStyle = '#2a1a10'; g.beginPath(); g.ellipse(sx * k * 0.13, hy + k * 0.02, k * (B.eye ? 0.03 : 0.05), blink ? k * 0.01 : k * 0.07, 0, 0, TAU); g.fill();
+      if (!blink && k > 8) { g.fillStyle = '#fff'; g.beginPath(); g.arc(sx * k * 0.13 - k * 0.02, hy - k * 0.02, k * 0.018, 0, TAU); g.fill(); }
+    }
     g.fillStyle = '#ff7a90'; g.beginPath(); g.moveTo(-k * 0.04, hy + k * 0.1); g.lineTo(k * 0.04, hy + k * 0.1); g.lineTo(0, hy + k * 0.15); g.fill();
+    // accessories
+    if (B.acc === 'bow') { g.fillStyle = '#ff5a9a'; g.strokeStyle = '#8a1040'; g.lineWidth = lw * 0.8; g.beginPath(); g.moveTo(k * 0.18, hy - k * 0.3); g.lineTo(k * 0.04, hy - k * 0.4); g.lineTo(k * 0.06, hy - k * 0.2); g.closePath(); g.moveTo(k * 0.18, hy - k * 0.3); g.lineTo(k * 0.32, hy - k * 0.42); g.lineTo(k * 0.32, hy - k * 0.2); g.closePath(); g.fill(); g.stroke(); }
+    else if (B.acc === 'collar' || B.acc === 'bell') { g.strokeStyle = B.acc === 'bell' ? '#3a8ae0' : '#e83a3a'; g.lineWidth = k * 0.07; g.beginPath(); g.arc(0, hy + k * 0.05, k * 0.27, 0.6, Math.PI - 0.6); g.stroke(); if (B.acc === 'bell') { g.fillStyle = '#ffd23a'; g.beginPath(); g.arc(0, hy + k * 0.33, k * 0.06, 0, TAU); g.fill(); } }
+    else if (B.acc === 'crown') { g.fillStyle = '#ffd23a'; g.strokeStyle = '#8a5a06'; g.lineWidth = lw * 0.8; g.beginPath(); g.moveTo(-k * 0.14, hy - k * 0.26); g.lineTo(-k * 0.14, hy - k * 0.42); g.lineTo(-k * 0.07, hy - k * 0.33); g.lineTo(0, hy - k * 0.46); g.lineTo(k * 0.07, hy - k * 0.33); g.lineTo(k * 0.14, hy - k * 0.42); g.lineTo(k * 0.14, hy - k * 0.26); g.closePath(); g.fill(); g.stroke(); }
+    g.restore();
+  }
+  // helmet accessories, seen from behind (in drawRunner units: 100 = 1 m)
+  function runnerAcc(C, hy) {
+    const a = C.acc;
+    if (a === 'ponytail') { g.fillStyle = C.hair; g.strokeStyle = '#2a1408'; g.lineWidth = 4; g.beginPath(); g.ellipse(Math.sin(t * 8) * 6, hy + 30, 13, 26, Math.sin(t * 8) * 0.25, 0, TAU); g.fill(); g.stroke(); }
+    else if (a === 'scarf') { g.strokeStyle = '#ff5a9a'; g.lineWidth = 10; g.lineCap = 'round'; g.beginPath(); g.moveTo(-10, hy + 30); g.quadraticCurveTo(-36, hy + 40 + Math.sin(t * 10) * 6, -56, hy + 30 + Math.sin(t * 10 + 1) * 10); g.stroke(); g.lineCap = 'butt'; }
+    else if (a === 'goggles') { g.strokeStyle = '#2a2a3a'; g.lineWidth = 7; g.beginPath(); g.moveTo(-40, hy - 4); g.lineTo(40, hy - 4); g.stroke(); g.fillStyle = '#5ae0ff'; g.beginPath(); g.ellipse(-30, hy - 6, 9, 7, 0, 0, TAU); g.ellipse(30, hy - 6, 9, 7, 0, 0, TAU); g.fill(); }
+    else if (a === 'star') { starPath(0, hy - 22, 14, 6); g.fillStyle = '#fff3a0'; g.fill(); g.strokeStyle = '#a87a06'; g.lineWidth = 3; g.stroke(); }
+    else if (a === 'bow') { g.fillStyle = '#ff5a9a'; g.strokeStyle = '#8a1040'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, hy - 40); g.lineTo(-22, hy - 54); g.lineTo(-22, hy - 28); g.closePath(); g.moveTo(0, hy - 40); g.lineTo(22, hy - 54); g.lineTo(22, hy - 28); g.closePath(); g.fill(); g.stroke(); }
+    else if (a === 'ears') { g.fillStyle = C.helm[0]; g.strokeStyle = '#6a4406'; g.lineWidth = 4; for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(sd * 18, hy - 36); g.lineTo(sd * 30, hy - 66); g.lineTo(sd * 38, hy - 28); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#ff9ab0'; g.beginPath(); g.moveTo(sd * 23, hy - 36); g.lineTo(sd * 30, hy - 56); g.lineTo(sd * 34, hy - 33); g.closePath(); g.fill(); g.fillStyle = C.helm[0]; } }
+    else if (a === 'flower') { for (let i = 0; i < 5; i++) { const an = i * TAU / 5; g.fillStyle = '#ff8ab0'; g.beginPath(); g.arc(26 + Math.cos(an) * 8, hy - 28 + Math.sin(an) * 8, 7, 0, TAU); g.fill(); } g.fillStyle = '#ffd23a'; g.beginPath(); g.arc(26, hy - 28, 6, 0, TAU); g.fill(); }
+    else if (a === 'crown') { g.fillStyle = lgV(hy - 80, hy - 40, ['#fff3a0', '#ffb01a']); g.strokeStyle = '#8a5a06'; g.lineWidth = 4; g.beginPath(); g.moveTo(-22, hy - 40); g.lineTo(-24, hy - 70); g.lineTo(-11, hy - 55); g.lineTo(0, hy - 76); g.lineTo(11, hy - 55); g.lineTo(24, hy - 70); g.lineTo(22, hy - 40); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#ff4a6a'; g.beginPath(); g.arc(0, hy - 50, 5, 0, TAU); g.fill(); }
+  }
+  function starPath(x, y, r1, r2) { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? r1 * 0.45 : r1, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); }
+  // front-facing portrait for the crew screen; r = radius of the face
+  function crewPortrait(C, x, y, r, locked) {
+    g.save(); g.translate(x, y); const k = r / 34;
+    g.scale(k, k);
+    if (locked) g.globalAlpha = 1;
+    const sil = locked ? '#5a6478' : null;
+    // shoulders / coat
+    g.fillStyle = sil || lgV(30, 80, C.coat); g.strokeStyle = sil ? '#3a4458' : '#4a0a06'; g.lineWidth = 5; rr(-40, 26, 80, 22, 11); g.fill(); g.stroke();
+    if (!sil) { g.fillStyle = C.stripe; g.fillRect(-38, 36, 76, 6); }
+    // hair behind
+    if (!sil && C.acc === 'ponytail') { g.fillStyle = C.hair; g.beginPath(); g.ellipse(30, 10, 12, 22, -0.3, 0, TAU); g.fill(); }
+    // face
+    const bob = Math.sin(t * 2.4 + x * 0.01) * 1.5;
+    g.translate(0, bob);
+    g.fillStyle = sil || TONES[C.tone]; g.strokeStyle = sil ? '#3a4458' : '#5a3020'; g.lineWidth = 5; g.beginPath(); g.arc(0, 0, 32, 0, TAU); g.fill(); g.stroke();
+    if (!sil) {
+      g.fillStyle = C.hair; g.beginPath(); g.ellipse(-14, -18, 14, 9, 0.4, 0, TAU); g.ellipse(12, -19, 14, 8, -0.4, 0, TAU); g.fill();
+      const blink = ((t * 0.4 + x * 0.003) % 3.2) < 0.12;
+      g.fillStyle = '#2a1a10'; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * 11, 2, 4.5, blink ? 1 : 6, 0, 0, TAU); g.fill(); if (!blink) { g.fillStyle = '#fff'; g.beginPath(); g.arc(sx * 11 - 1.5, 0, 1.8, 0, TAU); g.fill(); g.fillStyle = '#2a1a10'; } }
+      g.fillStyle = 'rgba(255,110,110,0.35)'; g.beginPath(); g.arc(-20, 12, 6, 0, TAU); g.arc(20, 12, 6, 0, TAU); g.fill();
+      g.strokeStyle = '#6a2a10'; g.lineWidth = 3; g.beginPath(); g.arc(0, 11, 9, 0.25, Math.PI - 0.25); g.stroke();
+    }
+    // helmet
+    g.fillStyle = sil || lgV(-60, 0, C.helm); g.strokeStyle = sil ? '#3a4458' : '#6a4406'; g.lineWidth = 5;
+    g.beginPath(); g.ellipse(0, -14, 50, 12, 0, 0, TAU); g.fill(); g.stroke();
+    g.beginPath(); g.arc(0, -18, 34, Math.PI, TAU); g.lineTo(34, -14); g.lineTo(-34, -14); g.closePath(); g.fill(); g.stroke();
+    if (!sil) {
+      g.fillStyle = '#fff3a0'; g.strokeStyle = '#a87a06'; g.lineWidth = 2.5; starPath(0, -32, 9, 4); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.5)'; g.beginPath(); g.ellipse(-16, -36, 9, 5, -0.5, 0, TAU); g.fill();
+      if (C.acc === 'goggles') { g.fillStyle = '#5ae0ff'; g.strokeStyle = '#2a2a3a'; g.lineWidth = 3; for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * 14, -22, 9, 6, 0, 0, TAU); g.fill(); g.stroke(); } }
+      else if (C.acc === 'scarf') { g.fillStyle = '#ff5a9a'; rr(-26, 24, 52, 12, 6); g.fill(); g.fillRect(14, 28, 10, 22); }
+      else if (C.acc !== 'none' && C.acc !== 'ponytail') { const hy = 10; g.save(); g.translate(0, -26); g.scale(0.8, 0.8); runnerAcc(C, hy); g.restore(); }
+    }
+    if (locked) txt('?', 0, -2, 30, '#c8d0e0', 'center', 'rgba(20,30,50,0.6)');
     g.restore();
   }
 
   // ---------- Run ----------
+  let activeId = 'riley';
+  function perk(kind) { const C = crewById(activeId), lv = Math.max(1, S.crew[activeId] || 1); return C.perk === kind ? perkAt(C, lv) : 0; }
   function newRun(head) {
-    const tank = upVal('tank');
+    activeId = trial || S.sel;
+    const tank = upVal('tank') * (1 + perk('tank'));
     run = {
-      dist: 0, speed: 9, lane: 0, x: 0, y: 0, vy: 0, slide: 0, phase: 0, hearts: upVal('heart'), maxHearts: upVal('heart'), inv: 0,
+      dist: 0, speed: 9, lane: 0, x: 0, y: 0, vy: 0, slide: 0, phase: 0, hearts: upVal('heart') + perk('heart'), maxHearts: upVal('heart') + perk('heart'), inv: 0,
       water: tank, tank, coins: 0, cats: 0, fires: 0, objs: [], blds: [], genZ: 26, bz: [-10, -10], target: null, sprayT: 0,
-      magnet: 0, shield: 0, x2: 0, foam: 0, dash: head ? 9 : 0, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
+      x2: 0, foam: 0, dash: head ? 9 : perk('startdash'), shield: perk('startshield'), magnet: perk('startmagnet'), crew: trial || S.sel, trial: !!trial, newBreeds: 0, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
     };
     if (head) run.tutStep = 99;
     // first buildings
@@ -372,7 +544,7 @@
       const n = d < 600 ? 1 : d < 1800 ? pick([1, 1, 2]) : pick([1, 2, 2, 3]);
       const ls = lanes.slice().sort(() => Math.random() - 0.5).slice(0, n);
       const fs = ls.map((l, i) => add('fire', l, { hp: i === 2 ? 1 : fireHp(), size: 1.1 + Math.random() * 0.3 }));
-      if (Math.random() < 0.35) { const ob = fs[0]; R.objs.push({ k: 'cat', lane: ob.lane, z: z + 3.2, y: 0, c: rint(0, 5), seed: Math.random() * 9 }); }
+      if (Math.random() < 0.35) { const ob = fs[0]; R.objs.push({ k: 'cat', lane: ob.lane, z: z + 3.2, y: 0, c: pickBreed(z), seed: Math.random() * 9 }); }
       const free = lanes.filter(l => !ls.includes(l)); if (free.length) coinLine(pick(free), 5);
     } else if (r < 0.62) {
       // obstacles: always leave a way through
@@ -385,7 +557,7 @@
       const free = lanes.filter(l => !ls.includes(l));
       if (free.length) coinLine(pick(free), 6); else { const low = o.find(q => q.k === 'barrier' || q.k === 'cone'); if (low) coinLine(low.lane, 3, 1.4); }
     } else if (r < 0.72) {
-      add('cat', pick(lanes), { c: rint(0, 5) });
+      add('cat', pick(lanes), { c: pickBreed(d) });
       coinLine(pick(lanes), 5);
     } else if (r < 0.8 && d > 500) {
       // mixed: car + flame + coins over a barrier
@@ -425,19 +597,24 @@
     const gain = (ob.k === 'wfire' ? 5 : 2 + (ob.maxhp || 1)) * (R.x2 > 0 ? 2 : 1);
     R.coins += gain; Sound.psssh();
     if (p) { for (let i = 0; i < 14; i++) part(p.x, p.y, { col: 'rgba(235,245,255,0.85)', sp: 70, up: 90, life: 1.0, size: 7 * p.s / 40 + 3, grav: -40, grow: 14 }); floatTxt(p.x, p.y - 20, 'Psssh! +' + gain, '#bfe8ff', 20); }
-    if (ob.k === 'wfire' && Math.random() < 0.45) { // a kitty jumps out of the window and runs to you
-      R.objs.push({ k: 'cat', lane: ob.side, z: ob.z + 6, y: 0, c: rint(0, 5), seed: Math.random() * 9, jump: 1 });
+    if (ob.k === 'wfire' && Math.random() < 0.45 + perk('catwin')) { // a kitty jumps out of the window and runs to you
+      R.objs.push({ k: 'cat', lane: ob.side, z: ob.z + 6, y: 0, c: ob.cat ? ob.cat - 1 : pickBreed(ob.z), seed: Math.random() * 9, jump: 1 });
     }
   }
   function collect(ob) {
     const R = run; ob.gone = true;
     const p = P(ob.lane * LW, ob.y + 0.5, ob.z - R.dist);
     if (ob.k === 'coin') { R.coins += R.x2 > 0 ? 2 : 1; Sound.coin(); if (p) part(p.x, p.y, { col: '#ffe14a', sp: 80, up: 60, life: 0.4, size: 3 }); }
-    else if (ob.k === 'cat') { R.cats++; R.coins += 10 * (R.x2 > 0 ? 2 : 1); Sound.meow(); if (p) { floatTxt(p.x, p.y - 30, 'Rescued! +10', '#ffe0a0', 22); for (let i = 0; i < 8; i++) part(p.x, p.y, { col: '#ff8ab0', sp: 120, up: 140, life: 0.8, size: 5 }); } }
+    else if (ob.k === 'cat') {
+      R.cats++; const g1 = Math.round((10 + perk('catcoin')) * (R.x2 > 0 ? 2 : 1)); R.coins += g1; Sound.meow();
+      const bi = ob.c | 0, isNew = !S.kit[bi] && !R.demo; if (!R.demo) { S.kit[bi] = (S.kit[bi] || 0) + 1; }
+      if (isNew) { R.newBreeds++; R.coins += 50; toastMsg('New kitty: ' + BREEDS[bi].n + '! +50'); Sound.up(); }
+      if (p) { floatTxt(p.x, p.y - 30, 'Rescued! +' + g1, '#ffe0a0', 22); for (let i = 0; i < 8; i++) part(p.x, p.y, { col: '#ff8ab0', sp: 120, up: 140, life: 0.8, size: 5 }); }
+    }
     else if (ob.k === 'hydrant') { R.water = R.tank; R.coins += 5; Sound.refill(); if (p) { floatTxt(p.x, p.y - 30, 'Full tank!', '#9ad8ff', 22); for (let i = 0; i < 16; i++) part(p.x, p.y, { col: '#7ac8ff', sp: 200, up: 200, life: 0.7, size: 5 }); } }
     else if (ob.k === 'pow') {
       Sound.power();
-      const dur = { magnet: upVal('magnet'), shield: upVal('shield'), x2: upVal('double'), foam: upVal('foam') }[ob.p];
+      const dur = { magnet: upVal('magnet'), shield: upVal('shield'), x2: upVal('double'), foam: upVal('foam') }[ob.p] + perk(ob.p);
       R[ob.p] = dur; if (ob.p === 'foam') R.water = R.tank;
       if (p) floatTxt(p.x, p.y - 30, { magnet: 'Magnet!', shield: 'Super Helmet!', x2: 'x2 Coins!', foam: 'Foam Blaster!' }[ob.p], '#fff3a0', 24);
     }
@@ -479,7 +656,7 @@
     if (R.tutT > 0) R.tutT -= dt;
     if (R.tutStep < 99 && R.dist > 230) { R.tutStep = 99; S.tut = 1; S.save(); }
     // hose: pick the nearest flame ahead in my lane (or a burning window on my side)
-    const range = upVal('range') * (R.foam > 0 ? 1.3 : 1), power = upVal('power') * (R.foam > 0 ? 2.2 : 1);
+    const range = (upVal('range') + perk('range')) * (R.foam > 0 ? 1.3 : 1), power = upVal('power') * (1 + perk('power')) * (R.foam > 0 ? 2.2 : 1);
     let tg = null, best = 1e9;
     const myLane = Math.round(R.x / LW);
     for (const ob of R.objs) {
@@ -525,7 +702,9 @@
 
   function endRun() {
     const R = run; R.over = true; Sound.over(); Platform.gameplayStop();
-    overInfo = { dist: Math.floor(R.dist), coins: R.coins, cats: R.cats, fires: R.fires, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false };
+    const bonus = Math.round(R.coins * perk('coins'));
+    overInfo = { dist: Math.floor(R.dist), coins: R.coins + bonus, bonus, cats: R.cats, fires: R.fires, newBreeds: R.newBreeds, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false, crew: R.crew, trial: R.trial };
+    trial = null; S.save();
     state = 'over';
   }
   function bankRun() {
@@ -549,6 +728,22 @@
     if (id === 'play') { newRun(false); }
     else if (id === 'play_head') { Ads.rewarded('headstart').then(ok => { if (ok) newRun(true); }); }
     else if (id === 'shop') { state = 'shop'; scroll = 0; }
+    else if (id === 'crew') { state = 'crew'; scroll = 0; }
+    else if (id === 'shelter') { state = 'shelter'; scroll = 0; }
+    else if (id.startsWith('sel_')) { const c = id.slice(4); if (S.crew[c]) { S.sel = c; S.save(); Sound.up(); toastMsg(crewById(c).name + ' is on duty!'); } }
+    else if (id.startsWith('buy_')) {
+      const C = crewById(id.slice(4)); if (S.crew[C.id]) return;
+      if (C.cats) { if (S.cats < C.cats) return; }
+      else { if (S.coins < C.price) { Sound.deny(); toastMsg('Not enough coins — run more!'); return; } S.coins -= C.price; }
+      S.crew[C.id] = 1; S.sel = C.id; S.save(); Sound.power(); Platform.happytime(); toastMsg(C.name + ' joined your crew!');
+    }
+    else if (id.startsWith('clv_')) {
+      const C = crewById(id.slice(4)), lv = S.crew[C.id] || 0; if (!lv || lv >= CREW_MAXLV) return;
+      const c = crewLvCost(C, lv); if (S.coins < c) { Sound.deny(); toastMsg('Not enough coins — run more!'); return; }
+      S.coins -= c; S.crew[C.id] = lv + 1; S.save(); Sound.up(); toastMsg(C.name + ' ★' + (lv + 1));
+    }
+    else if (id.startsWith('try_')) { const C = crewById(id.slice(4)); Ads.rewarded('try_crew').then(ok => { if (ok) { trial = C.id; newRun(false); toastMsg('Trying ' + C.name + '!'); } }); }
+    else if (id.startsWith('goal_')) { const gi = +id.slice(5), q = SHELTER_GOALS[gi]; if (q && !S.goals[gi] && shelterFound() >= q.n) { S.goals[gi] = 1; S.coins += q.r; S.save(); Sound.power(); Platform.happytime(); toastMsg('+' + q.r + ' coins from the shelter!'); } }
     else if (id === 'back') { state = 'menu'; }
     else if (id === 'sound') { Sound.toggle(); }
     else if (id === 'pause') { paused = true; Platform.gameplayStop(); }
@@ -569,19 +764,20 @@
       S.coins -= c; S.ups[u.id] = upLv(u.id) + 1; S.save(); Sound.up();
     }
   }
-  function hitButton(x, y) { for (let i = buttons.length - 1; i >= 0; i--) { const b = buttons[i]; if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return b; } return null; }
+  function hitButton(x, y) { for (let i = buttons.length - 1; i >= 0; i--) { const b = buttons[i]; if (b.clip && (y < b.clip[0] || y > b.clip[1])) continue; if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return b; } return null; }
   cv.addEventListener('pointerdown', (e) => {
     Sound.ensure();
     const x = e.clientX, y = e.clientY;
     const b = hitButton(x, y);
-    if (b) { ptr = { btn: b.id, x, y }; return; }
+    if (b) { ptr = { btn: b.id, x, y, sy: scroll }; return; }
     ptr = { x, y, t: performance.now(), used: false, sy: scroll };
   });
   cv.addEventListener('pointermove', (e) => {
     hover = { x: e.clientX, y: e.clientY };
-    if (!ptr || ptr.btn) return;
+    if (!ptr) return;
     const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
-    if (state === 'shop') { scroll = clamp(ptr.sy - dy, 0, maxScroll); return; }
+    if (ptr.btn) { if (LISTS.includes(state) && Math.abs(dy) > 10) { ptr.btn = null; ptr.drag = true; } else return; }
+    if (LISTS.includes(state)) { if (Math.abs(dy) > 8) ptr.drag = true; scroll = clamp(ptr.sy - dy, 0, maxScroll); return; }
     if (state !== 'run' || ptr.used) return;
     const th = 26;
     if (Math.abs(dx) > th || Math.abs(dy) > th) {
@@ -599,7 +795,7 @@
       if (fx < 0.33) laneTo(-1); else if (fx > 0.67) laneTo(1); else jump();
     }
   });
-  cv.addEventListener('wheel', (e) => { if (state === 'shop') scroll = clamp(scroll + e.deltaY, 0, maxScroll); }, { passive: true });
+  cv.addEventListener('wheel', (e) => { if (LISTS.includes(state)) scroll = clamp(scroll + e.deltaY, 0, maxScroll); }, { passive: true });
   window.addEventListener('keydown', (e) => {
     Sound.ensure();
     const k = e.key.toLowerCase();
@@ -616,7 +812,7 @@
   });
   window.addEventListener('blur', () => { if (state === 'run' && !paused && run && !run.over) { paused = true; Platform.gameplayStop(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'run' && !paused && run && !run.over) { paused = true; Platform.gameplayStop(); } });
-  let maxScroll = 0;
+  let maxScroll = 0; const LISTS = ['shop', 'crew', 'shelter'];
 
   // ---------- Render: world ----------
   function drawSky(Z, d) {
@@ -734,7 +930,7 @@
         break; }
       case 'fire': drawFlame(p.x, p.y, s, { size: ob.size, hpk: clamp(ob.hp / ob.maxhp, 0, 1), seed: ob.seed, wet: ob.wet > 0 }); break;
       case 'wfire': { const q = P(ob.side * (FX - 0.05), ob.y - 0.3, z); g.fillStyle = 'rgba(255,120,40,0.35)'; g.beginPath(); g.arc(q.x, q.y - q.s * 0.4, q.s * 0.9, 0, TAU); g.fill(); drawFlame(q.x, q.y, q.s, { size: ob.size, hpk: clamp(ob.hp / ob.maxhp, 0, 1), seed: ob.seed, wet: ob.wet > 0 });
-        if (!ob.cat) ob.cat = 1 + rint(0, 5); // little kitty peeking next to the flame
+        if (!ob.cat) ob.cat = 1 + pickBreed(ob.z); // little kitty peeking next to the flame
         if (q.s > 5) drawCat(q.x + ob.side * -q.s * 0.75, q.y + q.s * 0.1, q.s * 0.7, ob.cat - 1, ob.seed);
         break; }
       case 'cat': { const jy = ob.jump > 0 ? Math.sin(ob.jump * Math.PI) * 2.2 : Math.abs(Math.sin(t * 5 + ob.seed)) * 0.08; const q = P(x, jy, z); drawCat(q.x, q.y, q.s, ob.c, ob.seed);
@@ -857,7 +1053,8 @@
     dropIcon(gx + gw / 2, gy + gh + 16 * u, 9 * u, k < 0.25 && R.foam <= 0 && Math.sin(t * 8) > 0 ? '#ff6a5a' : '#4ab0ff');
     // power-up timers
     let py = pad + bh + 46 * u; const px = W - pad - 34 * u;
-    for (const [key, max] of [['magnet', upVal('magnet')], ['shield', upVal('shield')], ['x2', upVal('double')], ['foam', upVal('foam')]]) {
+    for (const [key, max0] of [['magnet', upVal('magnet')], ['shield', upVal('shield')], ['x2', upVal('double')], ['foam', upVal('foam')]]) {
+      const max = Math.max(max0 + perk(key), R[key]);
       if (R[key] <= 0) continue;
       g.fillStyle = 'rgba(10,30,60,0.5)'; g.beginPath(); g.arc(px + 17 * u, py + 17 * u, 19 * u, 0, TAU); g.fill();
       g.strokeStyle = '#ffe14a'; g.lineWidth = 4 * u; g.beginPath(); g.arc(px + 17 * u, py + 17 * u, 17 * u, -Math.PI / 2, -Math.PI / 2 + TAU * R[key] / max); g.stroke();
@@ -898,6 +1095,12 @@
     if (!daily.claimed) button('daily', bx + hw + 12, by, hw, 48 * u, 'Daily gift', { color: ['#ffb0d0', '#e0508a'], stroke: '#6a1040', ts: 'rgba(90,10,50,0.9)', fs: 17 * u });
     else if (!daily.doubled) adButton('daily_x2', 'daily_x2', bx + hw + 12, by, hw, 48 * u, '▶ Gift +' + DAILY_GIFT, 16 * u);
     else { g.fillStyle = 'rgba(10,30,60,0.4)'; rr(bx + hw + 12, by, hw, 48 * u, 14 * u); g.fill(); txt('Gift tomorrow!', bx + hw + 12 + hw / 2, by + 24 * u, 14 * u, '#fff', 'center', null, 800); }
+    by += 58 * u;
+    button('crew', bx, by, hw, 48 * u, 'CREW', { color: ['#ff9a7a', '#e0502a'], stroke: '#6a1a06', ts: 'rgba(90,20,0,0.9)', fs: 17 * u });
+    button('shelter', bx + hw + 12, by, hw, 48 * u, 'KITTIES', { color: ['#ffd0a0', '#e89a4a'], stroke: '#6a3a06', ts: 'rgba(90,40,0,0.9)', fs: 17 * u });
+    const cf = CREW.filter(c => !S.crew[c.id] && (c.cats ? S.cats >= c.cats : S.coins >= c.price)).length, sf = SHELTER_GOALS.some((q, i) => !S.goals[i] && shelterFound() >= q.n);
+    if (cf) { g.fillStyle = '#ff3a4a'; g.beginPath(); g.arc(bx + hw - 6 * u, by + 4 * u, 9 * u, 0, TAU); g.fill(); txt('!', bx + hw - 6 * u, by + 4 * u, 12 * u, '#fff', 'center', null); }
+    if (sf) { g.fillStyle = '#ff3a4a'; g.beginPath(); g.arc(bx + 2 * hw + 6 * u, by + 4 * u, 9 * u, 0, TAU); g.fill(); txt('!', bx + 2 * hw + 6 * u, by + 4 * u, 12 * u, '#fff', 'center', null); }
     soundBtn();
   }
   function soundBtn() {
@@ -916,7 +1119,7 @@
     button('back', px + pw - 92 * u, py + 12 * u, 80 * u, 38 * u, 'BACK', { fs: 16 * u });
     const top = py + 64 * u, bottom = py + ph - 70 * u, rh = 64 * u;
     maxScroll = Math.max(0, UPS.length * rh - (bottom - top));
-    g.save(); g.beginPath(); g.rect(px, top, pw, bottom - top); g.clip();
+    g.save(); g.beginPath(); g.rect(px, top, pw, bottom - top); g.clip(); listClip = [top, bottom];
     UPS.forEach((up, i) => {
       const y = top + i * rh - scroll; if (y + rh < top || y > bottom) return;
       g.fillStyle = i % 2 ? 'rgba(255,200,150,0.25)' : 'rgba(255,255,255,0.5)'; rr(px + 10 * u, y + 3, pw - 20 * u, rh - 6, 12 * u); g.fill();
@@ -931,10 +1134,107 @@
       if (lv >= up.max) txt('MAX', px + pw - 70 * u, y + rh / 2, 18 * u, '#2aa84a', 'center', null);
       else { const c = upCost(up); button('up_' + up.id, px + pw - 128 * u, y + 10 * u, 112 * u, rh - 20 * u, '', { color: S.coins >= c ? ['#ffe36a', '#ffb020'] : ['#e0e0e0', '#a8a8a8'], stroke: S.coins >= c ? '#8a5208' : '#6a6a6a', draw: (x, yy) => { coinIcon(x - 30 * u, yy, 10 * u); txt(String(c), x + 8 * u, yy, 17 * u, '#fff', 'center', 'rgba(80,40,0,0.85)'); } }); }
     });
-    g.restore();
+    listClip = null; g.restore();
     // free coins (ad)
     const fy = py + ph - 60 * u, fw = Math.min(pw - 40 * u, 300 * u);
     if (!adButton('free_coins', 'free_coins', W / 2 - fw / 2, fy, fw, 46 * u, '▶ Free +150 coins', 17 * u)) { if (!(Ads.cooldownLeft('free_coins') > 0)) txt('Come back later for free coins', W / 2, fy + 23 * u, 14 * u, '#8a5a3a', 'center', null, 700); }
+  }
+  // ---------- Crew & shelter screens ----------
+  let listClip = null, crewTab = 0;
+  function drawCrew() {
+    const u = lay.u;
+    g.fillStyle = 'rgba(10,30,60,0.55)'; g.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 20, 600 * u), px = W / 2 - pw / 2, py = 12 * u, ph = H - 24 * u;
+    panel(px, py, pw, ph);
+    txt('FIRE CREW', W / 2, py + 30 * u, 26 * u, '#ff7a2a', 'center', 'rgba(90,30,0,0.9)');
+    coinIcon(px + 26 * u, py + 30 * u, 12 * u); txt(String(S.coins), px + 44 * u, py + 30 * u, 18 * u, '#ffc81a', 'left', 'rgba(90,50,0,0.8)');
+    button('back', px + pw - 92 * u, py + 12 * u, 80 * u, 38 * u, 'BACK', { fs: 16 * u });
+    const owned = CREW.filter(c => S.crew[c.id]).length;
+    txt(owned + ' / ' + CREW.length + ' firefighters', W / 2, py + 58 * u, 13 * u, '#8a5a3a', 'center', null, 800);
+    const top = py + 72 * u, bottom = py + ph - 12 * u, rh = 86 * u;
+    maxScroll = Math.max(0, CREW.length * rh - (bottom - top));
+    g.save(); g.beginPath(); g.rect(px, top, pw, bottom - top); g.clip(); listClip = [top, bottom];
+    const narrow = pw < 470 * u;
+    CREW.forEach((C, i) => {
+      const y = top + i * rh - scroll; if (y + rh < top || y > bottom) return;
+      const lv = S.crew[C.id] || 0, sel = S.sel === C.id;
+      g.fillStyle = sel ? 'rgba(120,220,120,0.35)' : i % 2 ? 'rgba(255,200,150,0.25)' : 'rgba(255,255,255,0.5)'; rr(px + 8 * u, y + 3, pw - 16 * u, rh - 6, 12 * u); g.fill();
+      if (sel) { g.strokeStyle = '#2aa84a'; g.lineWidth = 3; g.stroke(); }
+      const locked = !lv && C.cats && S.cats < C.cats;
+      crewPortrait(C, px + 46 * u, y + rh * 0.46, 26 * u, locked);
+      const tx = px + 82 * u, bw = narrow ? 96 * u : 118 * u;
+      txt(C.name, tx, y + 18 * u, (narrow ? 15 : 17) * u, '#5a2a0a', 'left', null);
+      txt(RAR[C.rar].n, tx, y + 36 * u, 11.5 * u, RAR[C.rar].c, 'left', null, 900);
+      const curLv = Math.max(1, lv), pv = perkAt(C, curLv);
+      let ps = PERK_TXT[C.perk](pv); if (lv && lv < CREW_MAXLV && C.perk !== 'heart') { const m = PERK_TXT[C.perk](perkAt(C, lv + 1)).match(/[0-9.]+/); if (m) ps += ' → ' + m[0]; }
+      g.save(); g.beginPath(); g.rect(tx, y, px + pw - bw - 16 * u - tx, rh); g.clip();
+      txt(ps, tx, y + 53 * u, 11.5 * u, '#8a5a3a', 'left', null, 700);
+      g.restore();
+      if (lv) for (let k = 0; k < CREW_MAXLV; k++) { starPath(tx + 7 * u + k * 15 * u, y + 71 * u, 6 * u, 3); g.fillStyle = k < lv ? '#ffc81a' : 'rgba(0,0,0,0.15)'; g.fill(); }
+      const bx = px + pw - bw - 14 * u;
+      if (lv) {
+        if (sel) { g.fillStyle = 'rgba(42,168,74,0.9)'; rr(bx, y + 8 * u, bw, 32 * u, 10 * u); g.fill(); txt('ON DUTY', bx + bw / 2, y + 24 * u, 13 * u, '#fff', 'center', null); }
+        else button('sel_' + C.id, bx, y + 8 * u, bw, 32 * u, 'CHOOSE', { color: ['#7ae07a', '#2aa84a'], stroke: '#0e5a1e', ts: 'rgba(10,70,20,0.9)', fs: 14 * u });
+        if (lv < CREW_MAXLV) { const c = crewLvCost(C, lv); button('clv_' + C.id, bx, y + 46 * u, bw, 32 * u, '', { color: S.coins >= c ? ['#ffe36a', '#ffb020'] : ['#e0e0e0', '#a8a8a8'], stroke: S.coins >= c ? '#8a5208' : '#6a6a6a', draw: (x, yy) => { txt('▲', x - bw * 0.36, yy, 12 * u, '#fff', 'center', 'rgba(80,40,0,0.85)'); coinIcon(x - bw * 0.18, yy, 8 * u); txt(String(c), x + bw * 0.14, yy, 13 * u, '#fff', 'center', 'rgba(80,40,0,0.85)'); } }); }
+        else txt('MAX ★', bx + bw / 2, y + 62 * u, 14 * u, '#2aa84a', 'center', null);
+      } else if (C.cats) {
+        const ok = S.cats >= C.cats;
+        if (ok) button('buy_' + C.id, bx, y + 8 * u, bw, 32 * u, 'JOIN!', { color: ['#ffb0d0', '#e0508a'], stroke: '#6a1040', ts: 'rgba(90,10,50,0.9)', fs: 15 * u });
+        else { g.fillStyle = 'rgba(0,0,0,0.12)'; rr(bx, y + 8 * u, bw, 32 * u, 10 * u); g.fill(); catIcon(bx + 16 * u, y + 24 * u, 9 * u); txt(Math.min(S.cats, C.cats) + '/' + C.cats, bx + bw / 2 + 8 * u, y + 24 * u, 13 * u, '#8a5a3a', 'center', null); }
+        if (!ok) adButton('try_' + C.id, 'try_crew', bx, y + 46 * u, bw, 32 * u, '▶ Try 1 run', 12.5 * u);
+      } else {
+        const c = C.price;
+        button('buy_' + C.id, bx, y + 8 * u, bw, 32 * u, '', { color: S.coins >= c ? ['#ffe36a', '#ffb020'] : ['#e0e0e0', '#a8a8a8'], stroke: S.coins >= c ? '#8a5208' : '#6a6a6a', draw: (x, yy) => { coinIcon(x - bw * 0.26, yy, 9 * u); txt(String(c), x + bw * 0.1, yy, 14 * u, '#fff', 'center', 'rgba(80,40,0,0.85)'); } });
+        adButton('try_' + C.id, 'try_crew', bx, y + 46 * u, bw, 32 * u, '▶ Try 1 run', 12.5 * u);
+      }
+    });
+    listClip = null; g.restore();
+  }
+  function shelterFound() { return BREEDS.filter((b, i) => S.kit[i]).length; }
+  function drawShelter() {
+    const u = lay.u;
+    g.fillStyle = 'rgba(10,30,60,0.55)'; g.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 20, 620 * u), px = W / 2 - pw / 2, py = 12 * u, ph = H - 24 * u;
+    panel(px, py, pw, ph);
+    txt('KITTY SHELTER', W / 2, py + 30 * u, 24 * u, '#ff7a9a', 'center', 'rgba(90,10,40,0.9)');
+    catIcon(px + 26 * u, py + 30 * u, 12 * u); txt(String(S.cats), px + 44 * u, py + 30 * u, 18 * u, '#c86a1a', 'left', null);
+    button('back', px + pw - 92 * u, py + 12 * u, 80 * u, 38 * u, 'BACK', { fs: 16 * u });
+    const found = shelterFound();
+    // goal bar
+    const gy = py + 56 * u, gw = pw - 40 * u, gx = px + 20 * u;
+    g.fillStyle = 'rgba(0,0,0,0.12)'; rr(gx, gy, gw, 14 * u, 7 * u); g.fill();
+    g.fillStyle = lgV(gy, gy + 14 * u, ['#ffb0d0', '#e0508a']); rr(gx, gy, Math.max(14 * u, gw * found / BREEDS.length), 14 * u, 7 * u); g.fill();
+    txt(found + ' / ' + BREEDS.length + ' breeds', gx + gw / 2, gy + 7 * u, 11 * u, '#fff', 'center', 'rgba(90,10,40,0.8)', 900);
+    let goalY = gy + 22 * u;
+    const goal = SHELTER_GOALS.find((q, i) => !S.goals[i]);
+    if (goal) { const gi = SHELTER_GOALS.indexOf(goal), ok = found >= goal.n, bw2 = Math.min(gw, 300 * u);
+      if (ok) button('goal_' + gi, W / 2 - bw2 / 2, goalY, bw2, 34 * u, 'Claim +' + goal.r + ' coins!', { color: ['#7ae07a', '#2aa84a'], stroke: '#0e5a1e', ts: 'rgba(10,70,20,0.9)', fs: 15 * u });
+      else txt('Find ' + goal.n + ' breeds → +' + goal.r + ' coins', W / 2, goalY + 17 * u, 13 * u, '#8a5a3a', 'center', null, 800);
+    } else txt('All breeds found — you are a Kitty Hero!', W / 2, goalY + 17 * u, 13 * u, '#2aa84a', 'center', null, 900);
+    const top = goalY + 42 * u, bottom = py + ph - 12 * u;
+    const cols = Math.max(3, Math.floor((pw - 20 * u) / (112 * u))), cw = (pw - 20 * u) / cols, chh = 124 * u;
+    const rows = Math.ceil(BREEDS.length / cols);
+    maxScroll = Math.max(0, rows * chh - (bottom - top));
+    g.save(); g.beginPath(); g.rect(px, top, pw, bottom - top); g.clip();
+    BREEDS.forEach((B, i) => {
+      const cx = px + 10 * u + (i % cols) * cw, cy = top + Math.floor(i / cols) * chh - scroll;
+      if (cy + chh < top || cy > bottom) return;
+      const n = S.kit[i] || 0;
+      g.fillStyle = n ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.08)'; rr(cx + 4 * u, cy + 4 * u, cw - 8 * u, chh - 8 * u, 14 * u); g.fill();
+      g.strokeStyle = RAR[B.rar].c; g.lineWidth = n ? 3 : 1.5; g.stroke();
+      if (n) {
+        drawCat(cx + cw / 2, cy + 74 * u, 86 * u, i, i * 1.7);
+        txt(B.n, cx + cw / 2, cy + 90 * u, Math.min(12 * u, cw / 10), '#5a2a0a', 'center', null, 900);
+        txt('x' + n, cx + cw - 16 * u, cy + 18 * u, 12 * u, '#c86a1a', 'right', null, 900);
+        txt(RAR[B.rar].n, cx + cw / 2, cy + 106 * u, 10.5 * u, RAR[B.rar].c, 'center', null, 800);
+      } else {
+        g.globalAlpha = 0.55; catSil = true; drawCat(cx + cw / 2, cy + 74 * u, 86 * u, i, i * 1.7); catSil = false; g.globalAlpha = 1;
+        txt('?', cx + cw / 2, cy + 50 * u, 22 * u, '#fff', 'center', 'rgba(20,30,50,0.6)');
+        txt(B.zone >= 0 ? ZONES[B.zone].name : 'Anywhere', cx + cw / 2, cy + 90 * u, Math.min(11 * u, cw / 10.5), '#8a5a3a', 'center', null, 800);
+        txt(RAR[B.rar].n, cx + cw / 2, cy + 106 * u, 10.5 * u, RAR[B.rar].c, 'center', null, 800);
+      }
+    });
+    g.restore();
   }
   function drawOver() {
     const u = lay.u, o = overInfo;
@@ -948,6 +1248,11 @@
     catIcon(px + cw * 1.5, ry, 14 * u); txt(String(o.cats), px + cw * 1.5, ry + 26 * u, 20 * u, '#c86a1a', 'center', null);
     drawFlame(px + cw * 2.5, ry + 14 * u, 30 * u, { size: 1, hpk: 1, seed: 1, wet: true }); txt(String(o.fires), px + cw * 2.5, ry + 26 * u, 20 * u, '#c83a1a', 'center', null);
     let by = py + 180 * u; const bw = pw - 50 * u, bx = W / 2 - bw / 2;
+    const extra = [];
+    if (o.bonus > 0) extra.push(crewById(o.crew).name + ' bonus +' + o.bonus);
+    if (o.newBreeds > 0) extra.push(o.newBreeds + ' new kitty breed' + (o.newBreeds > 1 ? 's' : '') + '!');
+    if (o.trial && !S.crew[o.crew]) extra.push('Liked ' + crewById(o.crew).name + '? Find them in CREW');
+    if (extra.length) { txt(extra.join('  •  '), W / 2, py + 168 * u, Math.min(13 * u, pw / (extra.join('  •  ').length * 0.55)), '#7a4a1a', 'center', null, 800); by += 6 * u; }
     if (!run.revived && !o.banked) { if (adButton('revive', 'revive', bx, by, bw, 50 * u, '▶ Keep running!', 20 * u)) by += 60 * u; }
     if (!o.doubled && !o.banked && o.coins > 0) { if (adButton('run_x2', 'run_x2', bx, by, bw, 46 * u, '▶ x2 coins (+' + o.coins + ')', 18 * u)) by += 56 * u; }
     else if (o.doubled) { txt('Coins doubled!', W / 2, by + 20 * u, 18 * u, '#7a4ee0', 'center', null); by += 44 * u; }
@@ -969,7 +1274,7 @@
 
   // ---------- Menu demo run (background) ----------
   function menuDemo(dt) {
-    if (!run || run.demo !== true) { const keep = state; newRun(false); run.demo = true; run.tutStep = 99; run.tutQ = []; state = keep; Platform.gameplayStop(); }
+    if (!run || run.demo !== true || run.crew !== S.sel) { const keep = state, tr = trial; trial = null; newRun(false); trial = tr; run.demo = true; run.tutStep = 99; run.tutQ = []; state = keep; Platform.gameplayStop(); }
     const R = run;
     // simple autopilot: dodge things in my lane
     const ahead = R.objs.filter(o => !o.gone && o.z - R.dist > 0 && o.z - R.dist < 9 && o.lane === R.lane && ['cone', 'barrier', 'pipe', 'car'].includes(o.k) || (o.k === 'fire' && o.lane === R.lane && o.z - R.dist < 3 && o.z - R.dist > 0));
@@ -982,7 +1287,7 @@
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (state === 'menu' || state === 'shop') menuDemo(dt);
+    if (state === 'menu' || LISTS.includes(state)) menuDemo(dt);
     update(dt);
     buttons = [];
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
@@ -996,6 +1301,8 @@
       if (state === 'run') { drawHUD(); if (paused) drawPause(); }
       else if (state === 'menu') drawMenu();
       else if (state === 'shop') drawShop();
+      else if (state === 'crew') drawCrew();
+      else if (state === 'shelter') drawShelter();
       else if (state === 'over') drawOver();
     }
     if (toast) { const u = lay.u; g.globalAlpha = clamp(toast.t * 2, 0, 1); g.font = `900 ${17 * u}px "Trebuchet MS", system-ui, sans-serif`; const w = g.measureText(toast.m).width + 40 * u; g.fillStyle = 'rgba(10,30,60,0.85)'; rr(W / 2 - w / 2, H * 0.12, w, 40 * u, 20 * u); g.fill(); txt(toast.m, W / 2, H * 0.12 + 20 * u, 17 * u, '#fff', 'center', null); g.globalAlpha = 1; }
@@ -1007,5 +1314,5 @@
   requestAnimationFrame(frame);
 
   // test hook
-  window.__ss = { S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; } };
+  window.__ss = { S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; }, CREW, BREEDS, perk, pickBreed, get trial() { return trial; } };
 })();
