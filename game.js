@@ -36,6 +36,8 @@
       headstart:  { on: true, cooldownSec: 180, dailyLimit: 10 },   // start with a Jet Hose dash
       daily_x2:   { on: true, dailyLimit: 1 },                      // double the daily gift
       try_crew:   { on: true, cooldownSec: 180, dailyLimit: 10 },   // try a locked firefighter for one run
+      skip_mission: { on: true, cooldownSec: 600, dailyLimit: 5 },  // skip a hard mission
+      chest_x2:   { on: true, dailyLimit: 1 },                      // open the daily-task chest twice
       between_levels: { on: true }                                  // interstitial only on RETRY / back to menu
     }
   });
@@ -225,12 +227,14 @@
     coins: store.get('coins', 0), cats: store.get('cats', 0), best: store.get('best', 0), ups: store.get('ups', {}),
     runs: store.get('runs', 0), tut: store.get('tut', 0), totalDist: store.get('totalDist', 0), fires: store.get('fires', 0),
     crew: store.get('crew', { riley: 1 }), sel: store.get('sel', 'riley'), kit: store.get('kit', null), goals: store.get('goals', []),
-    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires', 'crew', 'sel', 'kit', 'goals']) store.set(k, this[k]); }
+    rank: store.get('rank', 1), mis: store.get('mis', null), dly: store.get('dly', null), ach: store.get('ach', []), chests: store.get('chests', 0),
+    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires', 'crew', 'sel', 'kit', 'goals', 'rank', 'mis', 'dly', 'ach', 'chests']) store.set(k, this[k]); }
   };
   // migration from stage 1 saves: kitties rescued before the shelter existed become common breeds
   if (!S.kit) { S.kit = {}; for (let i = 0; i < Math.min(S.cats, 60); i++) { const b = i % 5; S.kit[b] = (S.kit[b] || 0) + 1; } S.save(); }
   if (!S.crew.riley) S.crew.riley = 1;
   if (!S.crew[S.sel]) S.sel = 'riley';
+  let goalsReady = false; function goalsInit() { if (!goalsReady) { goalsReady = true; ensureGoals(); S.save(); } }
   let trial = null; // crew member tried for one run (rewarded ad)
   const todayStr = () => new Date().toISOString().slice(0, 10);
   const daily = store.get('daily', { day: '', claimed: false, doubled: false });
@@ -490,7 +494,7 @@
     run = {
       dist: 0, speed: 9, lane: 0, x: 0, y: 0, vy: 0, slide: 0, phase: 0, hearts: upVal('heart') + perk('heart'), maxHearts: upVal('heart') + perk('heart'), inv: 0,
       water: tank, tank, coins: 0, cats: 0, fires: 0, objs: [], blds: [], genZ: 26, bz: [-10, -10], target: null, sprayT: 0,
-      x2: 0, foam: 0, dash: head ? 9 : perk('startdash'), shield: perk('startshield'), magnet: perk('startmagnet'), crew: trial || S.sel, trial: !!trial, newBreeds: 0, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
+      x2: 0, foam: 0, dash: head ? 9 : perk('startdash'), shield: perk('startshield'), magnet: perk('startmagnet'), crew: trial || S.sel, trial: !!trial, newBreeds: 0, st: { jumps: 0, slides: 0, pows: 0, hydr: 0, cleanFrom: 0 }, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
     };
     if (head) run.tutStep = 99;
     // first buildings
@@ -572,15 +576,15 @@
   // ---------- Update ----------
   const GRAV = 34, JUMP_V = 12.5;
   function laneTo(dir) { if (!run || paused || run.over) return; const nl = clamp(run.lane + dir, -1, 1); if (nl !== run.lane) { run.lane = nl; Sound.lane(); } }
-  function jump() { if (!run || paused || run.over) return; if (run.y <= 0.01) { run.vy = JUMP_V; run.slide = 0; Sound.jump(); } }
-  function slide() { if (!run || paused || run.over) return; if (run.y > 0.01) run.vy = -22; run.slide = 0.75; Sound.slide(); }
+  function jump() { if (!run || paused || run.over) return; if (run.y <= 0.01) { run.vy = JUMP_V; run.slide = 0; run.st.jumps++; Sound.jump(); } }
+  function slide() { if (!run || paused || run.over) return; if (run.y > 0.01) run.vy = -22; if (run.slide <= 0) run.st.slides++; run.slide = 0.75; Sound.slide(); }
 
   function hit(ob) {
     const R = run;
     if (R.dash > 0 || R.demo) { ob.gone = true; burst(ob); return; }
     if (R.inv > 0) return;
     if (R.shield > 0) { R.shield = 0; ob.gone = true; burst(ob); Sound.bump(); toastMsg('Helmet saved you!'); R.inv = 0.8; return; }
-    R.hearts--; R.inv = 1.6; R.slowT = 0.6; ob.gone = true; Sound.bump(); burst(ob);
+    R.hearts--; R.st.cleanFrom = R.dist; R.inv = 1.6; R.slowT = 0.6; ob.gone = true; Sound.bump(); burst(ob);
     const p = P(R.x, 1.2, 0); if (p) floatTxt(p.x, p.y - 40, 'Oops!', '#ffd0d0', 26);
     if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
     if (R.hearts <= 0) endRun();
@@ -611,9 +615,9 @@
       if (isNew) { R.newBreeds++; R.coins += 50; toastMsg('New kitty: ' + BREEDS[bi].n + '! +50'); Sound.up(); }
       if (p) { floatTxt(p.x, p.y - 30, 'Rescued! +' + g1, '#ffe0a0', 22); for (let i = 0; i < 8; i++) part(p.x, p.y, { col: '#ff8ab0', sp: 120, up: 140, life: 0.8, size: 5 }); }
     }
-    else if (ob.k === 'hydrant') { R.water = R.tank; R.coins += 5; Sound.refill(); if (p) { floatTxt(p.x, p.y - 30, 'Full tank!', '#9ad8ff', 22); for (let i = 0; i < 16; i++) part(p.x, p.y, { col: '#7ac8ff', sp: 200, up: 200, life: 0.7, size: 5 }); } }
+    else if (ob.k === 'hydrant') { R.st.hydr++; R.water = R.tank; R.coins += 5; Sound.refill(); if (p) { floatTxt(p.x, p.y - 30, 'Full tank!', '#9ad8ff', 22); for (let i = 0; i < 16; i++) part(p.x, p.y, { col: '#7ac8ff', sp: 200, up: 200, life: 0.7, size: 5 }); } }
     else if (ob.k === 'pow') {
-      Sound.power();
+      Sound.power(); R.st.pows++;
       const dur = { magnet: upVal('magnet'), shield: upVal('shield'), x2: upVal('double'), foam: upVal('foam') }[ob.p] + perk(ob.p);
       R[ob.p] = dur; if (ob.p === 'foam') R.water = R.tank;
       if (p) floatTxt(p.x, p.y - 30, { magnet: 'Magnet!', shield: 'Super Helmet!', x2: 'x2 Coins!', foam: 'Foam Blaster!' }[ob.p], '#fff3a0', 24);
@@ -698,12 +702,14 @@
       if (R.over) return;
     }
     R.objs = R.objs.filter(ob => !ob.gone && ob.z > R.dist - CD);
+    if (!R.demo && goalsReady) runGoalCheck(R);
   }
 
   function endRun() {
     const R = run; R.over = true; Sound.over(); Platform.gameplayStop();
-    const bonus = Math.round(R.coins * perk('coins'));
-    overInfo = { dist: Math.floor(R.dist), coins: R.coins + bonus, bonus, cats: R.cats, fires: R.fires, newBreeds: R.newBreeds, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false, crew: R.crew, trial: R.trial };
+    runGoalCheck(R);
+    const bonus = Math.round(R.coins * (perk('coins') + rankBonus()));
+    overInfo = { dist: Math.floor(R.dist), coins: R.coins + bonus, coinsRaw: R.coins, st: Object.assign({}, R.st), bonus, cats: R.cats, fires: R.fires, newBreeds: R.newBreeds, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false, crew: R.crew, trial: R.trial };
     trial = null; S.save();
     state = 'over';
   }
@@ -712,6 +718,7 @@
     overInfo.banked = true;
     S.coins += overInfo.coins * (overInfo.doubled ? 2 : 1); S.cats += overInfo.cats; S.best = Math.max(S.best, overInfo.dist);
     S.runs++; S.totalDist += overInfo.dist; S.fires += overInfo.fires; S.save();
+    goalsAfterRun(overInfo);
   }
   async function revive() {
     if (!run || run.revived) return;
@@ -729,6 +736,14 @@
     else if (id === 'play_head') { Ads.rewarded('headstart').then(ok => { if (ok) newRun(true); }); }
     else if (id === 'shop') { state = 'shop'; scroll = 0; }
     else if (id === 'crew') { state = 'crew'; scroll = 0; }
+    else if (id === 'goals') { state = 'goals'; scroll = 0; }
+    else if (id.startsWith('gtab_')) { goalTab = +id.slice(5); scroll = 0; }
+    else if (id.startsWith('skip_')) { const i = +id.slice(5); Ads.rewarded('skip_mission').then(ok => { if (ok && S.mis[i] && !S.mis[i].done) { S.mis[i].done = true; S.mis[i].p = S.mis[i].n; S.save(); Sound.up(); toastMsg('Mission skipped!'); } }); }
+    else if (id === 'rankup') { if (S.mis.every(m => m.done)) { const r = 100 * S.rank; S.coins += r; if (S.rank < RANK_MAX) S.rank++; S.mis = []; for (let i = 0; i < 3; i++) S.mis.push(newMission(S.mis.map(m => m.k))); S.save(); Sound.power(); Platform.happytime(); toastMsg('Rank ' + S.rank + '! +' + r + ' coins'); } }
+    else if (id.startsWith('dclaim_')) { const tk = S.dly.tasks[+id.slice(7)]; if (tk && !tk.claimed && tk.p >= DLY[tk.i].n) { tk.claimed = true; S.coins += DLY_R; S.save(); Sound.up(); toastMsg('+' + DLY_R + ' coins!'); } }
+    else if (id === 'chest') { if (!S.dly.chest && S.dly.tasks.every(tk => tk.claimed)) { S.dly.chest = true; S.chests++; S.coins += CHEST_R; S.save(); Sound.power(); Platform.happytime(); toastMsg('Chest: +' + CHEST_R + ' coins!'); } }
+    else if (id === 'chest_x2') { Ads.rewarded('chest_x2').then(ok => { if (ok && S.dly.chest && !S.dly.chestX2) { S.dly.chestX2 = true; S.coins += CHEST_R; S.save(); Sound.power(); toastMsg('+' + CHEST_R + ' more coins!'); } }); }
+    else if (id.startsWith('ach_')) { const i = +id.slice(4), a = AWARDS[i]; if (a && !S.ach[i] && a[2]() >= a[3]) { S.ach[i] = 1; S.coins += a[4]; S.save(); Sound.power(); toastMsg(a[0] + '! +' + a[4]); } }
     else if (id === 'shelter') { state = 'shelter'; scroll = 0; }
     else if (id.startsWith('sel_')) { const c = id.slice(4); if (S.crew[c]) { S.sel = c; S.save(); Sound.up(); toastMsg(crewById(c).name + ' is on duty!'); } }
     else if (id.startsWith('buy_')) {
@@ -812,7 +827,7 @@
   });
   window.addEventListener('blur', () => { if (state === 'run' && !paused && run && !run.over) { paused = true; Platform.gameplayStop(); } });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'run' && !paused && run && !run.over) { paused = true; Platform.gameplayStop(); } });
-  let maxScroll = 0; const LISTS = ['shop', 'crew', 'shelter'];
+  let maxScroll = 0; const LISTS = ['shop', 'crew', 'shelter', 'goals'];
 
   // ---------- Render: world ----------
   function drawSky(Z, d) {
@@ -1071,7 +1086,7 @@
   }
   function panel(x, y, w, h) { g.fillStyle = 'rgba(0,0,0,0.25)'; rr(x, y + 5, w, h, 22); g.fill(); g.fillStyle = lgV(y, y + h, ['#fffaf0', '#ffe8c8']); rr(x, y, w, h, 22); g.fill(); g.strokeStyle = '#8a4a1a'; g.lineWidth = 3; g.stroke(); }
   function drawMenu() {
-    const u = lay.u;
+    const u = lay.u; goalsInit();
     g.fillStyle = 'rgba(10,30,60,0.25)'; g.fillRect(0, 0, W, H);
     const ty = H * 0.17;
     g.save(); g.translate(W / 2, ty); g.rotate(Math.sin(t * 1.5) * 0.02);
@@ -1100,6 +1115,8 @@
     button('shelter', bx + hw + 12, by, hw, 48 * u, 'KITTIES', { color: ['#ffd0a0', '#e89a4a'], stroke: '#6a3a06', ts: 'rgba(90,40,0,0.9)', fs: 17 * u });
     const cf = CREW.filter(c => !S.crew[c.id] && (c.cats ? S.cats >= c.cats : S.coins >= c.price)).length, sf = SHELTER_GOALS.some((q, i) => !S.goals[i] && shelterFound() >= q.n);
     if (cf) { g.fillStyle = '#ff3a4a'; g.beginPath(); g.arc(bx + hw - 6 * u, by + 4 * u, 9 * u, 0, TAU); g.fill(); txt('!', bx + hw - 6 * u, by + 4 * u, 12 * u, '#fff', 'center', null); }
+    { const s2 = 46 * u, gx = 10 * u, gy2 = 10 * u; button('goals', gx, gy2, s2 * 2.3, s2, '', { color: ['#9ad8ff', '#2a8ae0'], stroke: '#0e3a7a', draw: (x, y) => { g.save(); g.translate(x - s2 * 0.62, y); starPath(0, 0, 13 * u, 0); g.fillStyle = '#ffe14a'; g.fill(); g.strokeStyle = '#8a5a06'; g.lineWidth = 2; g.stroke(); g.restore(); txt('GOALS', x + s2 * 0.22, y, 15 * u, '#fff', 'center', 'rgba(10,30,90,0.9)'); } });
+      if (goalsBadge()) { g.fillStyle = '#ff3a4a'; g.beginPath(); g.arc(gx + s2 * 2.3 - 2 * u, gy2 + 4 * u, 9 * u, 0, TAU); g.fill(); txt('!', gx + s2 * 2.3 - 2 * u, gy2 + 4 * u, 12 * u, '#fff', 'center', null); } }
     if (sf) { g.fillStyle = '#ff3a4a'; g.beginPath(); g.arc(bx + 2 * hw + 6 * u, by + 4 * u, 9 * u, 0, TAU); g.fill(); txt('!', bx + 2 * hw + 6 * u, by + 4 * u, 12 * u, '#fff', 'center', null); }
     soundBtn();
   }
@@ -1236,6 +1253,151 @@
     });
     g.restore();
   }
+  // ---------- Goals: missions with ranks, daily tasks, awards ----------
+  const MIS = {
+    dist1:  { t: 'Run {n} m in one run',            run: 'dist',   n: (r) => Math.min(6000, 300 + 150 * r) },
+    fires1: { t: 'Soak {n} flames in one run',      run: 'fires',  n: (r) => 8 + 4 * r },
+    cats1:  { t: 'Rescue {n} kitties in one run',   run: 'cats',   n: (r) => 2 + r },
+    coins1: { t: 'Collect {n} coins in one run',    run: 'coins',  n: (r) => 80 + 60 * r },
+    hydr1:  { t: 'Refill at {n} hydrants in one run', run: 'hydr', n: (r) => 1 + Math.ceil(r / 3) },
+    clean1: { t: 'Run {n} m without a bump',        run: 'clean',  n: (r) => 200 + 80 * r },
+    pows:   { t: 'Pick up {n} power-ups',           tot: 'pows',   n: (r) => 2 + r },
+    jumps:  { t: 'Jump {n} times',                  tot: 'jumps',  n: (r) => 15 + 8 * r },
+    slides: { t: 'Slide {n} times',                 tot: 'slides', n: (r) => 10 + 6 * r },
+    runs:   { t: 'Do {n} runs',                     tot: 'runs',   n: (r) => 3 + Math.floor(r / 3) },
+    catsT:  { t: 'Rescue {n} kitties in total',     tot: 'cats',   n: (r) => 10 + 5 * r },
+    firesT: { t: 'Soak {n} flames in total',        tot: 'fires',  n: (r) => 40 + 20 * r }
+  };
+  const RANK_MAX = 30, rankBonus = () => (S.rank - 1) * 0.03; // +3% coins per rank
+  const DLY = [
+    { k: 'runs', n: 3, t: 'Do 3 runs' }, { k: 'fires', n: 30, t: 'Soak 30 flames' }, { k: 'cats', n: 8, t: 'Rescue 8 kitties' },
+    { k: 'dist', n: 2000, t: 'Run 2000 m in total' }, { k: 'coins', n: 300, t: 'Collect 300 coins' }, { k: 'jumps', n: 25, t: 'Jump 25 times' },
+    { k: 'pows', n: 3, t: 'Pick up 3 power-ups' }, { k: 'slides', n: 20, t: 'Slide 20 times' }, { k: 'hydr', n: 4, t: 'Refill at 4 hydrants' }
+  ];
+  const DLY_R = 150, CHEST_R = 400;
+  const upTotal = () => UPS.reduce((a, u) => a + upLv(u.id), 0);
+  const AWARDS = [
+    ['First steps', 'Best run 500 m', () => S.best, 500, 100], ['Road runner', 'Best run 1000 m', () => S.best, 1000, 200], ['Marathon hero', 'Best run 2000 m', () => S.best, 2000, 400],
+    ['Unstoppable', 'Best run 3500 m', () => S.best, 3500, 800], ['Legend of the street', 'Best run 5000 m', () => S.best, 5000, 1500],
+    ['City tour', 'Run 10 km in total', () => S.totalDist, 10000, 200], ['Globetrotter', 'Run 50 km in total', () => S.totalDist, 50000, 600], ['Around the world', 'Run 200 km in total', () => S.totalDist, 200000, 2000],
+    ['Little splash', 'Soak 100 flames', () => S.fires, 100, 150], ['Big splash', 'Soak 500 flames', () => S.fires, 500, 400], ['Fire chief', 'Soak 2000 flames', () => S.fires, 2000, 1000], ['Flood master', 'Soak 10000 flames', () => S.fires, 10000, 3000],
+    ['Kitty friend', 'Rescue 25 kitties', () => S.cats, 25, 150], ['Kitty hero', 'Rescue 100 kitties', () => S.cats, 100, 400], ['Kitty champion', 'Rescue 300 kitties', () => S.cats, 300, 1000], ['Cat whisperer', 'Rescue 1000 kitties', () => S.cats, 1000, 3000],
+    ['Warming up', 'Do 10 runs', () => S.runs, 10, 100], ['Regular', 'Do 50 runs', () => S.runs, 50, 400], ['Never tired', 'Do 200 runs', () => S.runs, 200, 1200],
+    ['New friend', 'Have 5 firefighters', () => CREW.filter(c => S.crew[c.id]).length, 5, 300], ['Full station', 'Have 12 firefighters', () => CREW.filter(c => S.crew[c.id]).length, 12, 1000], ['Whole crew', 'Have all 24 firefighters', () => CREW.filter(c => S.crew[c.id]).length, 24, 5000],
+    ['Star student', 'Level a firefighter to ★5', () => Math.max(...CREW.map(c => S.crew[c.id] || 0)), 5, 500],
+    ['Breed spotter', 'Find 8 kitty breeds', () => BREEDS.filter((b, i) => S.kit[i]).length, 8, 200], ['Breed expert', 'Find 16 kitty breeds', () => BREEDS.filter((b, i) => S.kit[i]).length, 16, 600],
+    ['Handy', 'Buy 20 upgrade levels', upTotal, 20, 300], ['Gearhead', 'Buy 50 upgrade levels', upTotal, 50, 1000], ['Maxed out', 'Buy every upgrade', upTotal, 72, 3000],
+    ['Rising star', 'Reach mission rank 10', () => S.rank, 10, 800], ['Top rank', 'Reach mission rank 30', () => S.rank, 30, 4000],
+    ['Busy day', 'Finish all daily tasks 7 times', () => S.chests, 7, 1000]
+  ];
+  function seedRnd(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647) / 2147483647; }
+  function newMission(exclude) {
+    const keys = Object.keys(MIS).filter(k => !exclude.includes(k)); const k = keys[Math.floor(Math.random() * keys.length)];
+    return { k, n: MIS[k].n(S.rank), p: 0, done: false };
+  }
+  function ensureGoals() {
+    if (!S.mis || S.mis.length !== 3) { S.mis = []; for (let i = 0; i < 3; i++) S.mis.push(newMission(S.mis.map(m => m.k))); }
+    if (!S.dly || S.dly.day !== todayStr()) {
+      const r = seedRnd(parseInt(todayStr().replace(/-/g, ''), 10)), pool = DLY.map((d, i) => i), pickd = [];
+      while (pickd.length < 3) { const i = pool.splice(Math.floor(r() * pool.length), 1)[0]; pickd.push(i); }
+      S.dly = { day: todayStr(), tasks: pickd.map(i => ({ i, p: 0, claimed: false })), chest: false, chestX2: false };
+    }
+  }
+  // live check of one-run missions (called from the run loop)
+  function runGoalCheck(R) {
+    if (R.demo || !S.mis) return;
+    const v = { dist: Math.floor(R.dist), fires: R.fires, cats: R.cats, coins: R.coins, hydr: R.st.hydr, clean: Math.floor(R.dist - R.st.cleanFrom) };
+    for (const m of S.mis) { const d = MIS[m.k]; if (m.done || !d.run) continue; if (d.run === 'clean') m.p = Math.max(m.p, v.clean); else m.p = Math.max(m.p, v[d.run]); if (m.p >= m.n) { m.done = true; Sound.power(); toastMsg('Mission done: ' + d.t.replace('{n}', m.n)); } }
+  }
+  // totals after a run is banked
+  function goalsAfterRun(o) {
+    ensureGoals();
+    const st = o.st, add = { pows: st.pows, jumps: st.jumps, slides: st.slides, runs: 1, cats: o.cats, fires: o.fires, dist: o.dist, coins: o.coinsRaw, hydr: st.hydr };
+    for (const m of S.mis) { const d = MIS[m.k]; if (m.done || !d.tot) continue; m.p += add[d.tot] || 0; if (m.p >= m.n) m.done = true; }
+    for (const tk of S.dly.tasks) { const d = DLY[tk.i]; tk.p = Math.min(d.n, tk.p + (add[d.k] || 0)); }
+    S.save();
+  }
+  function goalsBadge() { return S.mis.every(m => m.done) || S.dly.tasks.some(tk => !tk.claimed && tk.p >= DLY[tk.i].n) || (!S.dly.chest && S.dly.tasks.every(tk => tk.claimed)) || AWARDS.some((a, i) => !S.ach[i] && a[2]() >= a[3]); }
+  let goalTab = 0;
+  function bar(x, y, w, h, k, c1, c2) { g.fillStyle = 'rgba(0,0,0,0.14)'; rr(x, y, w, h, h / 2); g.fill(); if (k > 0) { g.fillStyle = lgV(y, y + h, [c1, c2]); rr(x, y, Math.max(h, w * clamp(k, 0, 1)), h, h / 2); g.fill(); } }
+  function drawGoals() {
+    const u = lay.u; ensureGoals();
+    g.fillStyle = 'rgba(10,30,60,0.55)'; g.fillRect(0, 0, W, H);
+    const pw = Math.min(W - 20, 580 * u), px = W / 2 - pw / 2, py = 12 * u, ph = H - 24 * u;
+    panel(px, py, pw, ph);
+    txt('GOALS', W / 2, py + 30 * u, 26 * u, '#2a8ae0', 'center', 'rgba(10,30,90,0.9)');
+    coinIcon(px + 26 * u, py + 30 * u, 12 * u); txt(String(S.coins), px + 44 * u, py + 30 * u, 18 * u, '#ffc81a', 'left', 'rgba(90,50,0,0.8)');
+    button('back', px + pw - 92 * u, py + 12 * u, 80 * u, 38 * u, 'BACK', { fs: 16 * u });
+    const tw = (pw - 40 * u) / 3, ty = py + 58 * u;
+    ['MISSIONS', 'DAILY', 'AWARDS'].forEach((n, i) => button('gtab_' + i, px + 20 * u + i * tw, ty, tw - 6 * u, 36 * u, n, { color: goalTab === i ? ['#7ac0ff', '#2a8ae0'] : ['#f0f0f0', '#c8c8c8'], stroke: goalTab === i ? '#0e3a7a' : '#8a8a8a', ts: goalTab === i ? 'rgba(10,30,90,0.9)' : 'rgba(80,80,80,0.8)', fs: Math.min(15 * u, tw / 7) }));
+    const top = ty + 50 * u, bottom = py + ph - 12 * u, x0 = px + 16 * u, w0 = pw - 32 * u;
+    if (goalTab === 0) {
+      txt('Rank ' + S.rank + (S.rank >= RANK_MAX ? ' (MAX)' : ''), W / 2, top + 14 * u, 24 * u, '#ff7a2a', 'center', 'rgba(90,30,0,0.9)');
+      txt('+' + Math.round(rankBonus() * 100) + '% coins every run', W / 2, top + 40 * u, 13 * u, '#8a5a3a', 'center', null, 800);
+      let y = top + 58 * u; const rh = 72 * u;
+      S.mis.forEach((m, i) => {
+        const d = MIS[m.k];
+        g.fillStyle = m.done ? 'rgba(120,220,120,0.35)' : 'rgba(255,255,255,0.55)'; rr(x0, y, w0, rh - 8 * u, 12 * u); g.fill();
+        txt(d.t.replace('{n}', m.n), x0 + 14 * u, y + 18 * u, Math.min(15 * u, w0 / 22), '#5a2a0a', 'left', null);
+        const bw = w0 - (m.done ? 28 : 140) * u;
+        bar(x0 + 14 * u, y + 34 * u, bw - 14 * u, 14 * u, m.p / m.n, '#ffd86a', '#ff9a2a');
+        txt(Math.min(m.p, m.n) + ' / ' + m.n, x0 + 14 * u + (bw - 14 * u) / 2, y + 41 * u, 10.5 * u, '#5a2a0a', 'center', 'rgba(255,255,255,0.7)', 900);
+        if (m.done) txt('✓', x0 + w0 - 14 * u, y + 18 * u, 20 * u, '#2aa84a', 'right', null);
+        else adButton('skip_' + i, 'skip_mission', x0 + w0 - 116 * u, y + 26 * u, 104 * u, 30 * u, '▶ Skip', 13 * u);
+        y += rh;
+      });
+      if (S.mis.every(m => m.done)) button('rankup', W / 2 - Math.min(w0, 280 * u) / 2, y + 4 * u, Math.min(w0, 280 * u), 48 * u, 'RANK UP! +' + (100 * S.rank), { color: ['#7ae07a', '#2aa84a'], stroke: '#0e5a1e', ts: 'rgba(10,70,20,0.9)', fs: 18 * u });
+      else txt('Finish all 3 missions to rank up', W / 2, y + 22 * u, 13 * u, '#8a5a3a', 'center', null, 800);
+    } else if (goalTab === 1) {
+      txt('New tasks every day!', W / 2, top + 14 * u, 15 * u, '#8a5a3a', 'center', null, 800);
+      let y = top + 34 * u; const rh = 72 * u;
+      S.dly.tasks.forEach((tk, i) => {
+        const d = DLY[tk.i], ok = tk.p >= d.n;
+        g.fillStyle = tk.claimed ? 'rgba(120,220,120,0.35)' : 'rgba(255,255,255,0.55)'; rr(x0, y, w0, rh - 8 * u, 12 * u); g.fill();
+        txt(d.t, x0 + 14 * u, y + 18 * u, Math.min(15 * u, w0 / 20), '#5a2a0a', 'left', null);
+        const bw = w0 - 140 * u;
+        bar(x0 + 14 * u, y + 34 * u, bw - 14 * u, 14 * u, tk.p / d.n, '#9ad8ff', '#2a8ae0');
+        txt(Math.min(tk.p, d.n) + ' / ' + d.n, x0 + 14 * u + (bw - 14 * u) / 2, y + 41 * u, 10.5 * u, '#0e3a7a', 'center', 'rgba(255,255,255,0.7)', 900);
+        if (tk.claimed) txt('✓', x0 + w0 - 40 * u, y + 32 * u, 22 * u, '#2aa84a', 'center', null);
+        else if (ok) button('dclaim_' + i, x0 + w0 - 116 * u, y + 14 * u, 104 * u, 36 * u, '+' + DLY_R, { color: ['#7ae07a', '#2aa84a'], stroke: '#0e5a1e', ts: 'rgba(10,70,20,0.9)', fs: 15 * u });
+        else { coinIcon(x0 + w0 - 86 * u, y + 32 * u, 9 * u); txt(String(DLY_R), x0 + w0 - 72 * u, y + 32 * u, 14 * u, '#c88a10', 'left', null); }
+        y += rh;
+      });
+      // chest
+      const all = S.dly.tasks.every(tk => tk.claimed), cx = W / 2, cy = y + 40 * u;
+      drawChest(cx - Math.min(w0, 300 * u) / 2 + 36 * u, cy, 26 * u, S.dly.chest);
+      const bx = cx - Math.min(w0, 300 * u) / 2 + 76 * u, bw = Math.min(w0, 300 * u) - 76 * u;
+      if (!S.dly.chest) { if (all) button('chest', bx, cy - 22 * u, bw, 44 * u, 'Open chest +' + CHEST_R, { color: ['#ffe36a', '#ffb020'], stroke: '#8a5208', fs: 15 * u }); else txt('Finish all 3 → chest +' + CHEST_R, bx + bw / 2, cy, 13 * u, '#8a5a3a', 'center', null, 800); }
+      else if (!S.dly.chestX2) { if (!adButton('chest_x2', 'chest_x2', bx, cy - 22 * u, bw, 44 * u, '▶ Chest again +' + CHEST_R, 15 * u)) txt('See you tomorrow!', bx + bw / 2, cy, 14 * u, '#2aa84a', 'center', null, 900); }
+      else txt('See you tomorrow!', bx + bw / 2, cy, 14 * u, '#2aa84a', 'center', null, 900);
+    } else {
+      const rh = 62 * u; maxScroll = Math.max(0, AWARDS.length * rh - (bottom - top));
+      g.save(); g.beginPath(); g.rect(px, top, pw, bottom - top); g.clip(); listClip = [top, bottom];
+      txt(S.ach.filter(Boolean).length + ' / ' + AWARDS.length, px + pw - 24 * u, ty - 10 * u, 12 * u, '#8a5a3a', 'right', null, 800);
+      AWARDS.forEach((a, i) => {
+        const y = top + i * rh - scroll; if (y + rh < top || y > bottom) return;
+        const v = a[2](), ok = v >= a[3], got = S.ach[i];
+        g.fillStyle = got ? 'rgba(255,220,120,0.45)' : 'rgba(255,255,255,0.55)'; rr(x0, y + 2, w0, rh - 6, 12 * u); g.fill();
+        g.save(); g.translate(x0 + 26 * u, y + rh / 2); starPath(0, 0, 17 * u, 0); g.fillStyle = got ? '#ffc81a' : ok ? '#ffe9a0' : 'rgba(0,0,0,0.15)'; g.fill(); g.strokeStyle = got ? '#8a5a06' : 'rgba(0,0,0,0.2)'; g.lineWidth = 2; g.stroke(); g.restore();
+        txt(a[0], x0 + 52 * u, y + 20 * u, 14.5 * u, '#5a2a0a', 'left', null);
+        const bw = w0 - 180 * u;
+        txt(a[1], x0 + 52 * u, y + 38 * u, 11.5 * u, '#8a5a3a', 'left', null, 700);
+        if (!got) bar(x0 + 52 * u, y + 47 * u, Math.max(40 * u, bw), 6 * u, v / a[3], '#ffd86a', '#ff9a2a');
+        if (got) txt('✓', x0 + w0 - 40 * u, y + rh / 2, 22 * u, '#2aa84a', 'center', null);
+        else if (ok) button('ach_' + i, x0 + w0 - 112 * u, y + 12 * u, 100 * u, rh - 26 * u, '+' + a[4], { color: ['#7ae07a', '#2aa84a'], stroke: '#0e5a1e', ts: 'rgba(10,70,20,0.9)', fs: 14 * u });
+        else { coinIcon(x0 + w0 - 84 * u, y + rh / 2, 9 * u); txt(String(a[4]), x0 + w0 - 70 * u, y + rh / 2, 13 * u, '#c88a10', 'left', null); }
+      });
+      listClip = null; g.restore();
+    }
+  }
+  function drawChest(x, y, r, open) {
+    g.save(); g.translate(x, y);
+    g.fillStyle = lgV(-r * 0.2, r * 0.8, ['#c87a3a', '#8a4a1a']); g.strokeStyle = '#4a2008'; g.lineWidth = 3; rr(-r, -r * 0.1, r * 2, r * 0.9, r * 0.15); g.fill(); g.stroke();
+    g.save(); if (open) { g.translate(0, -r * 0.1); g.rotate(-0.5); } g.fillStyle = lgV(-r * 0.8, 0, ['#e89a4a', '#b0601a']); g.beginPath(); g.moveTo(-r, -r * 0.1); g.quadraticCurveTo(0, -r * 1.0, r, -r * 0.1); g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.fillStyle = '#ffd23a'; g.fillRect(-r * 0.15, -r * 0.2, r * 0.3, r * 0.4); g.strokeRect(-r * 0.15, -r * 0.2, r * 0.3, r * 0.4);
+    if (open) { coinIcon(-r * 0.3, -r * 0.35, r * 0.25); coinIcon(r * 0.25, -r * 0.45, r * 0.25); }
+    g.restore();
+  }
   function drawOver() {
     const u = lay.u, o = overInfo;
     g.fillStyle = 'rgba(10,30,60,0.55)'; g.fillRect(0, 0, W, H);
@@ -1249,7 +1411,8 @@
     drawFlame(px + cw * 2.5, ry + 14 * u, 30 * u, { size: 1, hpk: 1, seed: 1, wet: true }); txt(String(o.fires), px + cw * 2.5, ry + 26 * u, 20 * u, '#c83a1a', 'center', null);
     let by = py + 180 * u; const bw = pw - 50 * u, bx = W / 2 - bw / 2;
     const extra = [];
-    if (o.bonus > 0) extra.push(crewById(o.crew).name + ' bonus +' + o.bonus);
+    if (o.bonus > 0) extra.push('Bonus +' + o.bonus);
+    const md = S.mis.filter(m => m.done).length; if (md) extra.push('Missions ' + md + '/3');
     if (o.newBreeds > 0) extra.push(o.newBreeds + ' new kitty breed' + (o.newBreeds > 1 ? 's' : '') + '!');
     if (o.trial && !S.crew[o.crew]) extra.push('Liked ' + crewById(o.crew).name + '? Find them in CREW');
     if (extra.length) { txt(extra.join('  •  '), W / 2, py + 168 * u, Math.min(13 * u, pw / (extra.join('  •  ').length * 0.55)), '#7a4a1a', 'center', null, 800); by += 6 * u; }
@@ -1303,6 +1466,7 @@
       else if (state === 'shop') drawShop();
       else if (state === 'crew') drawCrew();
       else if (state === 'shelter') drawShelter();
+      else if (state === 'goals') drawGoals();
       else if (state === 'over') drawOver();
     }
     if (toast) { const u = lay.u; g.globalAlpha = clamp(toast.t * 2, 0, 1); g.font = `900 ${17 * u}px "Trebuchet MS", system-ui, sans-serif`; const w = g.measureText(toast.m).width + 40 * u; g.fillStyle = 'rgba(10,30,60,0.85)'; rr(W / 2 - w / 2, H * 0.12, w, 40 * u, 20 * u); g.fill(); txt(toast.m, W / 2, H * 0.12 + 20 * u, 17 * u, '#fff', 'center', null); g.globalAlpha = 1; }
@@ -1314,5 +1478,5 @@
   requestAnimationFrame(frame);
 
   // test hook
-  window.__ss = { S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; }, CREW, BREEDS, perk, pickBreed, get trial() { return trial; } };
+  window.__ss = { S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; }, CREW, BREEDS, perk, pickBreed, get trial() { return trial; }, AWARDS, goalsInit, get goalTab() { return goalTab; } };
 })();
