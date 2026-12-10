@@ -117,9 +117,9 @@
   const ZONES = [
     { name: 'Maple Street', sky: ['#5ab4ff', '#cdeeff'], road: ['#5a6272', '#4a5262'], walk: '#c8c2b4', ground: '#7ac65a', bld: ['#f2a07a', '#ffd38a', '#9fd0f0', '#c6a8e8', '#f4e6c8'], kind: 'house', far: '#8ab8e0' },
     { name: 'Harbor Docks', sky: ['#ff9a6a', '#ffe0a8'], road: ['#6a6058', '#5a5048'], walk: '#b8a890', ground: '#4ab0d8', bld: ['#d86a5a', '#5a9ad8', '#e8c060', '#7ac0a0', '#c8c8d0'], kind: 'ware', far: '#d88a7a' },
-    { name: 'Pine Woods', sky: ['#78c8e8', '#e0f6ea'], road: ['#7a6a52', '#6a5a44'], walk: '#a8946a', ground: '#4a9a44', bld: ['#3a8a4a', '#4aa058', '#2e7a40'], kind: 'trees', far: '#6aa880' },
+    { name: 'Pine Woods', sky: ['#78c8e8', '#e0f6ea'], road: ['#7a6a52', '#6a5a44'], walk: '#a8946a', ground: '#4a9a44', bld: ['#3a8a4a', '#4aa058', '#2e7a40'], kind: 'trees', far: '#6aa880', ev: 'Rain! Free water' },
     { name: 'Downtown', sky: ['#6a7ad8', '#f0b8c8'], road: ['#4a4e5a', '#3a3e4a'], walk: '#a8a8b4', ground: '#8a8a96', bld: ['#7a8ab8', '#a8b8d8', '#e8a87a', '#8ac8c8', '#b89ad8'], kind: 'tower', far: '#7a7ab0' },
-    { name: 'Lava Hills', sky: ['#c86a5a', '#ffc89a'], road: ['#5a4440', '#4a3430'], walk: '#9a7a6a', ground: '#8a5a44', bld: ['#a86a50', '#c88a5a', '#8a5a4a'], kind: 'rock', far: '#a85a4a' },
+    { name: 'Lava Hills', sky: ['#c86a5a', '#ffc89a'], road: ['#5a4440', '#4a3430'], walk: '#9a7a6a', ground: '#8a5a44', bld: ['#a86a50', '#c88a5a', '#8a5a4a'], kind: 'rock', far: '#a85a4a', ev: 'So hot! Flames are tougher' },
     { name: 'Night City', sky: ['#1e2458', '#5a4a9a'], road: ['#3a3a4e', '#2e2e40'], walk: '#6a6a80', ground: '#3a4060', bld: ['#4a5a9a', '#6a4a9a', '#3a6a8a', '#8a5a8a'], kind: 'tower', far: '#3a3a7a', night: true }
   ];
   const zoneAt = (d) => ZONES[Math.floor(Math.max(0, d) / ZLEN) % ZONES.length];
@@ -227,8 +227,8 @@
     coins: store.get('coins', 0), cats: store.get('cats', 0), best: store.get('best', 0), ups: store.get('ups', {}),
     runs: store.get('runs', 0), tut: store.get('tut', 0), totalDist: store.get('totalDist', 0), fires: store.get('fires', 0),
     crew: store.get('crew', { riley: 1 }), sel: store.get('sel', 'riley'), kit: store.get('kit', null), goals: store.get('goals', []),
-    rank: store.get('rank', 1), mis: store.get('mis', null), dly: store.get('dly', null), ach: store.get('ach', []), chests: store.get('chests', 0),
-    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires', 'crew', 'sel', 'kit', 'goals', 'rank', 'mis', 'dly', 'ach', 'chests']) store.set(k, this[k]); }
+    rank: store.get('rank', 1), mis: store.get('mis', null), dly: store.get('dly', null), ach: store.get('ach', []), chests: store.get('chests', 0), bosses: store.get('bosses', 0),
+    save() { for (const k of ['coins', 'cats', 'best', 'ups', 'runs', 'tut', 'totalDist', 'fires', 'crew', 'sel', 'kit', 'goals', 'rank', 'mis', 'dly', 'ach', 'chests', 'bosses']) store.set(k, this[k]); }
   };
   // migration from stage 1 saves: kitties rescued before the shelter existed become common breeds
   if (!S.kit) { S.kit = {}; for (let i = 0; i < Math.min(S.cats, 60); i++) { const b = i % 5; S.kit[b] = (S.kit[b] || 0) + 1; } S.save(); }
@@ -488,13 +488,33 @@
   // ---------- Run ----------
   let activeId = 'riley';
   function perk(kind) { const C = crewById(activeId), lv = Math.max(1, S.crew[activeId] || 1); return C.perk === kind ? perkAt(C, lv) : 0; }
+  const BOSS_EVERY = 2000;
+  function spawnBoss() {
+    const R = run, k = Math.floor(R.dist / BOSS_EVERY);
+    for (const ob of R.objs) if (ob.z - R.dist > 6 && !['coin', 'wfire'].includes(ob.k)) ob.gone = true;
+    const hp = 12 + 9 * k * (zoneAt(R.dist).kind === 'rock' ? 1.15 : 1);
+    const ob = { k: 'boss', lane: 0, z: R.dist + 15, y: 0, hp, maxhp: hp, size: 5.5, seed: 1 };
+    R.objs.push(ob); R.boss = { ob, t: 14, k, throwT: 2.2 }; R.water = R.tank;
+    Sound.power();
+  }
+  function stepBoss(dt) {
+    const R = run, B = R.boss; if (!B) return;
+    B.ob.z = R.dist + 15 - Math.min(3, (14 - B.t) * 0.25); B.t -= dt; B.throwT -= dt;
+    if (B.throwT <= 0) { B.throwT = Math.max(1.1, 2.2 - B.k * 0.15); const l = rint(-1, 1); R.objs.push({ k: 'fire', lane: l, z: B.ob.z - 1.5, y: 0, hp: 1, maxhp: 1, size: 0.9, seed: Math.random() * 9 }); const p = P(l * LW, 1.2, B.ob.z - R.dist); if (p) for (let i = 0; i < 6; i++) part(p.x, p.y, { col: '#ffb04a', sp: 120, up: 80, life: 0.5, size: 4 }); }
+    if (B.ob.hp <= 0) {
+      const r = 150 * B.k * (R.x2 > 0 ? 2 : 1); R.coins += r; R.bosses++; R.fires++; B.ob.gone = true; R.boss = null; R.nextBoss += BOSS_EVERY; R.water = R.tank;
+      Sound.psssh(); Sound.power(); Platform.happytime(); toastMsg('Big Blaze soaked! +' + r);
+      const p = P(0, 2, B.ob.z - R.dist); if (p) { for (let i = 0; i < 40; i++) part(p.x + rnd(-80, 80), p.y, { col: 'rgba(235,245,255,0.85)', sp: 160, up: 160, life: 1.3, size: 10, grav: -40, grow: 16 }); floatTxt(p.x, p.y - 40, '+' + r, '#ffe14a', 34); }
+      for (let i = 0; i < 2; i++) R.objs.push({ k: 'cat', lane: i ? 1 : -1, z: R.dist + 10, y: 0, c: pickBreed(R.dist), seed: Math.random() * 9, jump: 1 });
+    } else if (B.t <= 0) { B.ob.gone = true; R.boss = null; R.nextBoss += BOSS_EVERY; toastMsg('Big Blaze ran away! Next time!'); }
+  }
   function newRun(head) {
     activeId = trial || S.sel;
     const tank = upVal('tank') * (1 + perk('tank'));
     run = {
       dist: 0, speed: 9, lane: 0, x: 0, y: 0, vy: 0, slide: 0, phase: 0, hearts: upVal('heart') + perk('heart'), maxHearts: upVal('heart') + perk('heart'), inv: 0,
       water: tank, tank, coins: 0, cats: 0, fires: 0, objs: [], blds: [], genZ: 26, bz: [-10, -10], target: null, sprayT: 0,
-      x2: 0, foam: 0, dash: head ? 9 : perk('startdash'), shield: perk('startshield'), magnet: perk('startmagnet'), crew: trial || S.sel, trial: !!trial, newBreeds: 0, st: { jumps: 0, slides: 0, pows: 0, hydr: 0, cleanFrom: 0 }, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
+      x2: 0, foam: 0, dash: head ? 9 : perk('startdash'), shield: perk('startshield'), magnet: perk('startmagnet'), crew: trial || S.sel, trial: !!trial, newBreeds: 0, st: { jumps: 0, slides: 0, pows: 0, hydr: 0, cleanFrom: 0 }, boss: null, nextBoss: BOSS_EVERY, bosses: 0, revived: false, lastHydrant: 0, lastPow: 0, time: 0, tutStep: S.tut ? 99 : 0, tutQ: [], tutMsg: '', tutT: 0, over: false, slowT: 0
     };
     if (head) run.tutStep = 99;
     // first buildings
@@ -525,7 +545,7 @@
     const R = run, d = z, df = difficulty(d), o = [];
     const lanes = [-1, 0, 1];
     const add = (k, lane, extra = {}) => { const ob = Object.assign({ k, lane, z, y: 0, seed: Math.random() * 9 }, extra); if (ob.hp != null) ob.maxhp = ob.hp; R.objs.push(ob); o.push(ob); return ob; };
-    const fireHp = () => d < 450 ? 1 : d < 1200 ? pick([1, 1, 2]) : pick([1, 2, 2, 3]) + (d > 3000 ? 1 : 0);
+    const fireHp = () => (d < 450 ? 1 : d < 1200 ? pick([1, 1, 2]) : pick([1, 2, 2, 3]) + (d > 3000 ? 1 : 0)) * (zoneAt(d).kind === 'rock' ? 1.3 : 1);
     const coinLine = (lane, n = 6, y = 0) => { for (let i = 0; i < n; i++) R.objs.push({ k: 'coin', lane, z: z + i * 1.6, y: y + 0.7, seed: i }); };
     // tutorial rows on the very first run
     if (R.tutStep < 99 && d < 220) {
@@ -538,6 +558,7 @@
       else { coinLine(rint(-1, 1), 6); }
       return;
     }
+    if (R.boss) { coinLine(pick(lanes), 5); return; }
     const r = Math.random();
     // hydrant when the tank runs low or every ~260 m
     if ((R.water < R.tank * 0.35 || d - R.lastHydrant > 260) && d - R.lastHydrant > 90) { R.lastHydrant = d; add('hydrant', pick(lanes)); }
@@ -598,7 +619,7 @@
     const R = run; ob.gone = true; R.fires++;
     const wx = ob.k === 'wfire' ? ob.side * (FX - 0.3) : ob.lane * LW;
     const p = P(wx, ob.y + 0.6, ob.z - R.dist);
-    const gain = (ob.k === 'wfire' ? 5 : 2 + (ob.maxhp || 1)) * (R.x2 > 0 ? 2 : 1);
+    const gain = Math.round(ob.k === 'wfire' ? 5 : 2 + (ob.maxhp || 1)) * (R.x2 > 0 ? 2 : 1);
     R.coins += gain; Sound.psssh();
     if (p) { for (let i = 0; i < 14; i++) part(p.x, p.y, { col: 'rgba(235,245,255,0.85)', sp: 70, up: 90, life: 1.0, size: 7 * p.s / 40 + 3, grav: -40, grow: 14 }); floatTxt(p.x, p.y - 20, 'Psssh! +' + gain, '#bfe8ff', 20); }
     if (ob.k === 'wfire' && Math.random() < 0.45 + perk('catwin')) { // a kitty jumps out of the window and runs to you
@@ -655,27 +676,31 @@
     while (R.genZ < R.dist + FAR) { genRow(R.genZ); const df = difficulty(R.genZ); R.genZ += (R.tutStep < 99 && R.genZ < 220) ? 34 : rnd(15, 19) - df * 5; }
     for (let i = 0; i < 2; i++) while (R.bz[i] < R.dist + FAR + 10) addBuilding(i ? 1 : -1);
     R.blds = R.blds.filter(b => b.z1 > R.dist - CD - 2);
+    if (!R.demo && !R.boss && R.dist >= R.nextBoss) spawnBoss();
+    stepBoss(dt); if (R.over) return;
+    if (zoneAt(R.dist).kind === 'trees' && R.foam <= 0) R.water = Math.min(R.tank, R.water + 4 * dt); // rain refills the tank
     // tutorial hints
     if (R.tutQ.length && R.tutQ[0][0] - R.dist < 22) { const q = R.tutQ.shift(); R.tutMsg = q[1]; R.tutT = 3; }
     if (R.tutT > 0) R.tutT -= dt;
     if (R.tutStep < 99 && R.dist > 230) { R.tutStep = 99; S.tut = 1; S.save(); }
     // hose: pick the nearest flame ahead in my lane (or a burning window on my side)
     const range = (upVal('range') + perk('range')) * (R.foam > 0 ? 1.3 : 1), power = upVal('power') * (1 + perk('power')) * (R.foam > 0 ? 2.2 : 1);
-    let tg = null, best = 1e9;
+    let tg = R.boss ? R.boss.ob : null, best = R.boss ? 0 : 1e9;
     const myLane = Math.round(R.x / LW);
     for (const ob of R.objs) {
       if (ob.gone) continue;
       const dz = ob.z - R.dist;
       if (dz < 0.5 || dz > range) continue;
-      if (ob.k === 'fire' && ob.lane === myLane && dz < best) { best = dz; tg = ob; }
+      if (ob.k === 'fire' && ob.lane === myLane && dz < 7 && (dz < best || (tg && tg.k === 'boss'))) { best = dz; tg = ob; }
+      else if (ob.k === 'fire' && ob.lane === myLane && dz < best) { best = dz; tg = ob; }
     }
     if (!tg) for (const ob of R.objs) { if (ob.gone || ob.k !== 'wfire' || ob.side !== myLane) continue; const dz = ob.z - R.dist; if (dz > 0.5 && dz < range * 0.9 && dz < best) { best = dz; tg = ob; } }
     R.target = null;
     if (tg && (R.water > 0 || R.foam > 0)) {
       R.target = tg; tg.wet = 0.25;
-      tg.hp -= power * dt; if (R.foam <= 0) R.water = Math.max(0, R.water - 11 * dt);
+      tg.hp -= power * dt; if (R.foam <= 0) R.water = Math.max(0, R.water - (tg.k === 'boss' ? 6 : 11) * dt);
       Sound.spray();
-      if (tg.hp <= 0) extinguish(tg);
+      if (tg.hp <= 0 && tg.k !== 'boss') extinguish(tg);
     }
     for (const ob of R.objs) if (ob.wet > 0) ob.wet -= dt;
     if (R.water <= 0 && tg && !R.dryWarn) { R.dryWarn = true; toastMsg('Tank empty! Find a hydrant'); }
@@ -688,7 +713,7 @@
       if (ob.k === 'cat' && ob.jump > 0) { ob.jump -= dt * 1.5; }
       if (ob.mag) { ob.lx = (ob.lx == null ? ob.lane * LW : ob.lx) + (R.x - (ob.lx == null ? ob.lane * LW : ob.lx)) * Math.min(1, dt * 8); ob.z += (R.dist - ob.z) * Math.min(1, dt * 5); if (Math.abs(ob.z - R.dist) < 0.8) collect(ob); continue; }
       const dz = ob.z - R.dist;
-      if (dz > 0.7 || dz < -0.7 || ob.k === 'wfire') continue;
+      if (dz > 0.7 || dz < -0.7 || ob.k === 'wfire' || ob.k === 'boss') continue;
       const ox = ob.lane * LW;
       if (Math.abs(R.x - ox) > LW * 0.55) continue;
       switch (ob.k) {
@@ -709,7 +734,7 @@
     const R = run; R.over = true; Sound.over(); Platform.gameplayStop();
     runGoalCheck(R);
     const bonus = Math.round(R.coins * (perk('coins') + rankBonus()));
-    overInfo = { dist: Math.floor(R.dist), coins: R.coins + bonus, coinsRaw: R.coins, st: Object.assign({}, R.st), bonus, cats: R.cats, fires: R.fires, newBreeds: R.newBreeds, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false, crew: R.crew, trial: R.trial };
+    overInfo = { dist: Math.floor(R.dist), coins: R.coins + bonus, coinsRaw: R.coins, st: Object.assign({}, R.st), bosses: R.bosses, bonus, cats: R.cats, fires: R.fires, newBreeds: R.newBreeds, doubled: false, newBest: Math.floor(R.dist) > S.best, banked: false, crew: R.crew, trial: R.trial };
     trial = null; S.save();
     state = 'over';
   }
@@ -717,7 +742,7 @@
     if (!overInfo || overInfo.banked) return;
     overInfo.banked = true;
     S.coins += overInfo.coins * (overInfo.doubled ? 2 : 1); S.cats += overInfo.cats; S.best = Math.max(S.best, overInfo.dist);
-    S.runs++; S.totalDist += overInfo.dist; S.fires += overInfo.fires; S.save();
+    S.runs++; S.totalDist += overInfo.dist; S.fires += overInfo.fires; S.bosses += overInfo.bosses || 0; S.save();
     goalsAfterRun(overInfo);
   }
   async function revive() {
@@ -943,6 +968,12 @@
         g.fillStyle = rg(q.x, q.y, r, '#fff6a0', '#f2b01a'); g.beginPath(); g.ellipse(q.x, q.y, r * Math.max(0.1, w) * 0.85, r * 0.85, 0, 0, TAU); g.fill();
         if (s > 12) { g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.ellipse(q.x - r * 0.2 * w, q.y - r * 0.3, r * 0.15 * w, r * 0.2, 0, 0, TAU); g.fill(); }
         break; }
+      case 'boss': { g.fillStyle = 'rgba(255,120,30,0.25)'; g.beginPath(); g.ellipse(p.x, p.y - s * 1.6, s * 3.2, s * 2.2, 0, 0, TAU); g.fill();
+        drawFlame(p.x, p.y, s, { size: ob.size * (0.6 + 0.4 * clamp(ob.hp / ob.maxhp, 0, 1)) / (0.45 + 0.55 * clamp(ob.hp / ob.maxhp, 0, 1)), hpk: clamp(ob.hp / ob.maxhp, 0, 1), seed: 3, wet: ob.wet > 0 });
+        const k = s * ob.size * (0.6 + 0.4 * clamp(ob.hp / ob.maxhp, 0, 1)), ey = p.y - k * 0.32; g.strokeStyle = '#7a2004'; g.lineWidth = Math.max(2, k * 0.04); g.lineCap = 'round';
+        g.beginPath(); g.moveTo(p.x - k * 0.25, ey - k * 0.2); g.lineTo(p.x - k * 0.08, ey - k * 0.14); g.moveTo(p.x + k * 0.25, ey - k * 0.2); g.lineTo(p.x + k * 0.08, ey - k * 0.14); g.stroke(); g.lineCap = 'butt';
+        if (Math.random() < 0.4) part(p.x + rnd(-k * 0.4, k * 0.4), p.y - k * rnd(0.3, 1), { col: '#ffcf4a', sp: 30, a: -Math.PI / 2, up: 60, life: 0.7, size: 3, grav: -30 });
+        break; }
       case 'fire': drawFlame(p.x, p.y, s, { size: ob.size, hpk: clamp(ob.hp / ob.maxhp, 0, 1), seed: ob.seed, wet: ob.wet > 0 }); break;
       case 'wfire': { const q = P(ob.side * (FX - 0.05), ob.y - 0.3, z); g.fillStyle = 'rgba(255,120,40,0.35)'; g.beginPath(); g.arc(q.x, q.y - q.s * 0.4, q.s * 0.9, 0, TAU); g.fill(); drawFlame(q.x, q.y, q.s, { size: ob.size, hpk: clamp(ob.hp / ob.maxhp, 0, 1), seed: ob.seed, wet: ob.wet > 0 });
         if (!ob.cat) ob.cat = 1 + pickBreed(ob.z); // little kitty peeking next to the flame
@@ -1078,7 +1109,9 @@
     if (R.dash > 0) txt('JET HOSE!', W / 2, pad + bh + 40 * u, 26 * u, '#bfe8ff');
     // zone banner
     const zi = Math.floor(R.dist / ZLEN), zt = R.dist - zi * ZLEN;
-    if (zi > 0 && zt < 60) { g.globalAlpha = clamp(Math.min(zt / 10, (60 - zt) / 15), 0, 1); txt(zoneAt(R.dist).name, W / 2, H * 0.2, 30 * u, '#fff3c0'); g.globalAlpha = 1; }
+    if (zi > 0 && zt < 60) { g.globalAlpha = clamp(Math.min(zt / 10, (60 - zt) / 15), 0, 1); txt(zoneAt(R.dist).name, W / 2, H * 0.2, 30 * u, '#fff3c0'); if (zoneAt(R.dist).ev) txt(zoneAt(R.dist).ev, W / 2, H * 0.2 + 30 * u, 17 * u, '#bfe8ff'); g.globalAlpha = 1; }
+    // Big Blaze boss bar
+    if (R.boss) { const bw = Math.min(W - 120 * u, 320 * u), bx = W / 2 - bw / 2, by = pad + bh + 58 * u; txt('BIG BLAZE! Soak it!  ' + Math.ceil(R.boss.t) + 's', W / 2, by - 12 * u, 17 * u, '#ffd04a', 'center', 'rgba(90,20,0,0.9)'); bar(bx, by, bw, 14 * u, R.boss.ob.hp / R.boss.ob.maxhp, '#ffd04a', '#ff5a1a'); }
     // best marker
     if (S.best > 50 && R.dist > S.best && R.dist - S.best < 40) txt('NEW BEST!', W / 2, H * 0.26, 26 * u, '#ffe14a');
     // tutorial
@@ -1288,7 +1321,8 @@
     ['Breed spotter', 'Find 8 kitty breeds', () => BREEDS.filter((b, i) => S.kit[i]).length, 8, 200], ['Breed expert', 'Find 16 kitty breeds', () => BREEDS.filter((b, i) => S.kit[i]).length, 16, 600],
     ['Handy', 'Buy 20 upgrade levels', upTotal, 20, 300], ['Gearhead', 'Buy 50 upgrade levels', upTotal, 50, 1000], ['Maxed out', 'Buy every upgrade', upTotal, 72, 3000],
     ['Rising star', 'Reach mission rank 10', () => S.rank, 10, 800], ['Top rank', 'Reach mission rank 30', () => S.rank, 30, 4000],
-    ['Busy day', 'Finish all daily tasks 7 times', () => S.chests, 7, 1000]
+    ['Busy day', 'Finish all daily tasks 7 times', () => S.chests, 7, 1000],
+    ['Blaze buster', 'Soak a Big Blaze', () => S.bosses, 1, 300], ['Blaze tamer', 'Soak 10 Big Blazes', () => S.bosses, 10, 1500], ['Blaze legend', 'Soak 50 Big Blazes', () => S.bosses, 50, 5000]
   ];
   function seedRnd(seed) { let x = seed % 2147483647; if (x <= 0) x += 2147483646; return () => (x = x * 16807 % 2147483647) / 2147483647; }
   function newMission(exclude) {
@@ -1412,6 +1446,7 @@
     let by = py + 180 * u; const bw = pw - 50 * u, bx = W / 2 - bw / 2;
     const extra = [];
     if (o.bonus > 0) extra.push('Bonus +' + o.bonus);
+    if (o.bosses > 0) extra.push('Big Blaze x' + o.bosses + '!');
     const md = S.mis.filter(m => m.done).length; if (md) extra.push('Missions ' + md + '/3');
     if (o.newBreeds > 0) extra.push(o.newBreeds + ' new kitty breed' + (o.newBreeds > 1 ? 's' : '') + '!');
     if (o.trial && !S.crew[o.crew]) extra.push('Liked ' + crewById(o.crew).name + '? Find them in CREW');
@@ -1435,6 +1470,12 @@
     soundBtn();
   }
 
+  function zoneFx() {
+    const k = zoneAt(run.dist).kind, zt = run.dist % ZLEN, fade = clamp(Math.min(zt / 40, (ZLEN - zt) / 40), 0, 1);
+    if (fade <= 0) return;
+    if (k === 'trees') { g.globalAlpha = 0.45 * fade; g.strokeStyle = '#d8ecff'; g.lineWidth = 1.5; g.beginPath(); for (let i = 0; i < 70; i++) { const x = (i * 137.3 + t * 90) % (W + 40) - 20, y = (i * 71.7 + t * 900) % (H + 40) - 20; g.moveTo(x, y); g.lineTo(x - 6, y + 22); } g.stroke(); g.globalAlpha = 1; }
+    else if (k === 'rock') { g.globalAlpha = 0.25 * fade; g.fillStyle = lgV(H * 0.5, H, ['rgba(255,120,40,0)', 'rgba(255,110,30,0.9)']); g.fillRect(0, H * 0.5, W, H * 0.5); g.globalAlpha = 0.8 * fade; g.fillStyle = '#ffb04a'; for (let i = 0; i < 24; i++) { const x = (i * 97.1 + Math.sin(t + i) * 20) % W, y = H - ((t * 60 + i * 53) % (H * 0.7)); g.fillRect(x, y, 3, 3); } g.globalAlpha = 1; }
+  }
   // ---------- Menu demo run (background) ----------
   function menuDemo(dt) {
     if (!run || run.demo !== true || run.crew !== S.sel) { const keep = state, tr = trial; trial = null; newRun(false); trial = tr; run.demo = true; run.tutStep = 99; run.tutQ = []; state = keep; Platform.gameplayStop(); }
@@ -1459,6 +1500,7 @@
     g.globalAlpha = 1;
     for (const f of floats) { g.globalAlpha = clamp(f.life * 1.5, 0, 1); txt(f.s, f.x, f.y, f.size * lay.u, f.col); }
     g.globalAlpha = 1;
+    if (run && !COVER) zoneFx();
     if (COVER) { g.save(); g.translate(W / 2, H * 0.16); g.rotate(-0.03); txt('SOAKSTRIDE', 0, 0, Math.min(W * 0.13, H * 0.14), '#4ab8ff', 'center', 'rgba(10,40,90,0.95)'); g.restore(); }
     if (!COVER) {
       if (state === 'run') { drawHUD(); if (paused) drawPause(); }
