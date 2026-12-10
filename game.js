@@ -92,7 +92,25 @@
     refill() { [392, 523, 659].forEach((f, i) => this.tone(f, 0.1, 'sine', 0.14, f * 1.3, i * 0.05)); this.noise(0.3, 0.08, 1500, 0.8); },
     up() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.12, 'triangle', 0.18, null, i * 0.06)); },
     over() { [523, 440, 392, 523].forEach((f, i) => this.tone(f, 0.22, 'triangle', 0.16, null, i * 0.16)); },
-    deny() { this.tone(200, 0.12, 'square', 0.07, 150); }
+    deny() { this.tone(200, 0.12, 'square', 0.07, 150); },
+    // ---- tiny background music: cheerful pentatonic loop, quieter than the effects ----
+    musicOn: store.get('music', true), mNext: 0, mStep: 0, mBar: 0,
+    note(f, t0, d, type, v) { const o = this.ctx.createOscillator(), gn = this.ctx.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0.0001, t0); gn.gain.exponentialRampToValueAtTime(v, t0 + 0.015); gn.gain.exponentialRampToValueAtTime(0.0001, t0 + d); o.connect(gn); gn.connect(this.master); o.start(t0); o.stop(t0 + d + 0.02); },
+    music(mode) { // called every frame; mode: 'run' | 'menu' | null
+      if (!this.ctx || !this.musicOn || !mode || this.ctx.state !== 'running') { this.mNext = 0; return; }
+      const now = this.ctx.currentTime, spb = mode === 'run' ? 0.15 : 0.21;
+      if (this.mNext < now) this.mNext = now + 0.05;
+      const P = [392, 440, 523, 587, 659, 784, 880], ROOT = [131, 110, 147, 98];
+      const MEL = mode === 'run' ? [0, 2, 4, 2, 5, 4, 2, -1, 1, 3, 4, 3, 2, 1, 0, -1] : [2, -1, 4, -1, 3, 2, 0, -1, 1, -1, 3, -1, 2, 1, 0, -1];
+      while (this.mNext < now + 0.2) {
+        const st = this.mStep % 16, bar = Math.floor(this.mStep / 16) % 4, sh = [0, 1, -1, 2][bar];
+        const m = MEL[st]; if (m >= 0) this.note(P[clamp(m + sh, 0, 6)], this.mNext, spb * 1.6, 'triangle', 0.045);
+        if (st % 4 === 0) this.note(ROOT[bar], this.mNext, spb * 3, 'sine', 0.09);
+        if (mode === 'run' && st % 2 === 1 && this.noiseBuf) { const src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), gn = this.ctx.createGain(); src.buffer = this.noiseBuf; f.type = 'highpass'; f.frequency.value = 6000; gn.gain.setValueAtTime(0.02, this.mNext); gn.gain.exponentialRampToValueAtTime(0.0001, this.mNext + 0.05); src.connect(f); f.connect(gn); gn.connect(this.master); src.start(this.mNext); src.stop(this.mNext + 0.06); }
+        this.mNext += spb; this.mStep++;
+      }
+    },
+    toggleMusic() { this.musicOn = !this.musicOn; store.set('music', this.musicOn); }
   };
 
   // ---------- Canvas ----------
@@ -786,6 +804,7 @@
     else if (id.startsWith('goal_')) { const gi = +id.slice(5), q = SHELTER_GOALS[gi]; if (q && !S.goals[gi] && shelterFound() >= q.n) { S.goals[gi] = 1; S.coins += q.r; S.save(); Sound.power(); Platform.happytime(); toastMsg('+' + q.r + ' coins from the shelter!'); } }
     else if (id === 'back') { state = 'menu'; }
     else if (id === 'sound') { Sound.toggle(); }
+    else if (id === 'musicbtn') { Sound.toggleMusic(); }
     else if (id === 'pause') { paused = true; Platform.gameplayStop(); }
     else if (id === 'resume') { paused = false; Platform.gameplayStart(); }
     else if (id === 'quit') { paused = false; run.revived = true; endRun(); }
@@ -1155,6 +1174,9 @@
   }
   function soundBtn() {
     const u = lay.u, s = 40 * u;
+    button('musicbtn', W - 2 * s - 20 * u, H - s - 10 * u, s, s, '', { color: ['#e8f4ff', '#9ac0e0'], stroke: '#2a4a6a', draw: (x, y) => {
+      g.fillStyle = '#2a4a6a'; g.beginPath(); g.ellipse(x - 5 * u, y + 7 * u, 5 * u, 4 * u, -0.3, 0, TAU); g.fill(); g.fillRect(x - 1 * u, y - 10 * u, 2.5 * u, 17 * u); g.beginPath(); g.moveTo(x + 1.5 * u, y - 10 * u); g.quadraticCurveTo(x + 10 * u, y - 6 * u, x + 8 * u, y); g.lineWidth = 2.5 * u; g.strokeStyle = '#2a4a6a'; g.stroke();
+      if (!Sound.musicOn) { g.strokeStyle = '#e0303a'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(x - 11 * u, y - 11 * u); g.lineTo(x + 11 * u, y + 11 * u); g.stroke(); } } });
     button('sound', W - s - 10 * u, H - s - 10 * u, s, s, '', { color: ['#e8f4ff', '#9ac0e0'], stroke: '#2a4a6a', draw: (x, y) => {
       g.fillStyle = '#2a4a6a'; g.beginPath(); g.moveTo(x - 10 * u, y - 4 * u); g.lineTo(x - 5 * u, y - 4 * u); g.lineTo(x + 2 * u, y - 10 * u); g.lineTo(x + 2 * u, y + 10 * u); g.lineTo(x - 5 * u, y + 4 * u); g.lineTo(x - 10 * u, y + 4 * u); g.closePath(); g.fill();
       g.strokeStyle = Sound.muted ? '#e0303a' : '#2a4a6a'; g.lineWidth = 2.5 * u; g.beginPath(); if (Sound.muted) { g.moveTo(x + 5 * u, y - 6 * u); g.lineTo(x + 12 * u, y + 6 * u); g.moveTo(x + 12 * u, y - 6 * u); g.lineTo(x + 5 * u, y + 6 * u); } else { g.arc(x + 4 * u, y, 7 * u, -0.9, 0.9); } g.stroke(); } });
@@ -1493,6 +1515,7 @@
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (state === 'menu' || LISTS.includes(state)) menuDemo(dt);
     update(dt);
+    Sound.music(COVER || Ads.busy ? null : state === 'run' ? (paused || !run || run.over ? null : 'run') : 'menu');
     buttons = [];
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
     drawWorld();
