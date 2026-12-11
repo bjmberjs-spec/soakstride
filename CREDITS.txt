@@ -1,0 +1,4 @@
+Soakstride
+Code, art (3D models built in code), music and sounds: original, made for this game.
+three.js r128 — MIT License, (c) 2010-2021 three.js authors, https://threejs.org (file three.min.js in the game folder on GitHub Pages).
+No third-party models, textures or characters are used.

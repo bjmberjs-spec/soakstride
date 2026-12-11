@@ -114,7 +114,9 @@
   };
 
   // ---------- Canvas ----------
-  const cv = document.getElementById('c'), g = cv.getContext('2d');
+  const cv = document.getElementById('c'), g0 = cv.getContext('2d'); let g = g0;
+  const skyCv = document.getElementById('sky'), skyG = skyCv ? skyCv.getContext('2d') : null, w3Cv = document.getElementById('w3');
+  let USE3D = false, w3Tried = false;
   let W = 0, H = 0, DPR = 1;
   const TAU = Math.PI * 2;
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -269,6 +271,7 @@
     DPR = Math.min(window.devicePixelRatio || 1, 2);
     W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    if (skyCv) { const sd = Math.min(DPR, 1.5); skyCv.width = Math.round(W * sd); skyCv.height = Math.round(H * sd); skyCv._s = sd; }
     const mW = Math.min(W, H * 1.05, 760);
     const F = 0.47 * mW / ((RW + 0.25) / CD);
     const groundY = H * (W > H ? 0.86 : 0.83);
@@ -670,7 +673,7 @@
     parts = parts.filter(p => p.life > 0);
     for (const f of floats) { f.y -= 40 * dt; f.life -= dt; }
     floats = floats.filter(f => f.life > 0);
-    if (state !== 'run' || paused || !run || run.over || Ads.busy) return;
+    if (state !== 'run' || paused || !run || run.over || Ads.busy || window.__freeze) return;
     stepRun(dt);
   }
   function stepRun(dt) {
@@ -805,6 +808,7 @@
     else if (id === 'back') { state = 'menu'; }
     else if (id === 'sound') { Sound.toggle(); }
     else if (id === 'musicbtn') { Sound.toggleMusic(); }
+    else if (id === 'gfxbtn') { const o = ['auto', 'low', 'med', 'high']; World3D.setGfx(o[(o.indexOf(World3D.gfx) + 1) % 4]); toastMsg('Graphics: ' + { auto: 'Auto', low: 'Low (fast)', med: 'Medium', high: 'High (pretty)' }[World3D.gfx]); }
     else if (id === 'pause') { paused = true; Platform.gameplayStop(); }
     else if (id === 'resume') { paused = false; Platform.gameplayStart(); }
     else if (id === 'quit') { paused = false; run.revived = true; endRun(); }
@@ -1058,7 +1062,7 @@
     if (!from || !to) return;
     const mid = P((R.x + tx) / 2, Math.max(R.y + 1.6, ty) + 1.0, (tg.z - d) / 2);
     g.lineCap = 'round';
-    for (const [w, c] of [[0.34, 'rgba(120,200,255,0.35)'], [0.18, 'rgba(180,230,255,0.85)'], [0.06, 'rgba(255,255,255,0.95)']]) {
+    if (!USE3D) for (const [w, c] of [[0.34, 'rgba(120,200,255,0.35)'], [0.18, 'rgba(180,230,255,0.85)'], [0.06, 'rgba(255,255,255,0.95)']]) {
       g.strokeStyle = R.foam > 0 ? c.replace('120,200,255', '240,250,255') : c; g.lineWidth = Math.max(1.5, w * mid.s); g.beginPath(); g.moveTo(from.x, from.y); g.quadraticCurveTo(mid.x, mid.y, to.x, to.y); g.stroke();
     }
     g.lineCap = 'butt';
@@ -1174,6 +1178,7 @@
   }
   function soundBtn() {
     const u = lay.u, s = 40 * u;
+    if (USE3D) button('gfxbtn', W - 3 * s - 30 * u - s * 0.6, H - s - 10 * u, s * 1.6, s, { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[World3D.gfx] || 'AUTO', { color: ['#e8f4ff', '#9ac0e0'], stroke: '#2a4a6a', fs: s * 0.32, tc: '#2a4a6a', ts: null });
     button('musicbtn', W - 2 * s - 20 * u, H - s - 10 * u, s, s, '', { color: ['#e8f4ff', '#9ac0e0'], stroke: '#2a4a6a', draw: (x, y) => {
       g.fillStyle = '#2a4a6a'; g.beginPath(); g.ellipse(x - 5 * u, y + 7 * u, 5 * u, 4 * u, -0.3, 0, TAU); g.fill(); g.fillRect(x - 1 * u, y - 10 * u, 2.5 * u, 17 * u); g.beginPath(); g.moveTo(x + 1.5 * u, y - 10 * u); g.quadraticCurveTo(x + 10 * u, y - 6 * u, x + 8 * u, y); g.lineWidth = 2.5 * u; g.strokeStyle = '#2a4a6a'; g.stroke();
       if (!Sound.musicOn) { g.strokeStyle = '#e0303a'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(x - 11 * u, y - 11 * u); g.lineTo(x + 11 * u, y + 11 * u); g.stroke(); } } });
@@ -1509,16 +1514,41 @@
     stepRun(dt);
   }
 
+  // ---------- 3D world (three.js, world3d.js) ----------
+  function init3D() {
+    w3Tried = true;
+    try { USE3D = !!(window.World3D && w3Cv && skyG && !COVER_2D && window.World3D.init(w3Cv, { LW, RW, SW, FX, CD, FAR, BREEDS })); } catch (e) { USE3D = false; }
+    if (!USE3D) { if (w3Cv) w3Cv.style.display = 'none'; if (skyCv) skyCv.style.display = 'none'; }
+  }
+  const COVER_2D = /[?&]flat/.test(location.search);
+  function draw3D(raw) {
+    g.clearRect(0, 0, W, H);
+    const R = run, d = R ? R.dist : (t * 6) % 100000, Z = zoneAt(d), zt = d % ZLEN, zk = zt > ZLEN - 40 ? (zt - (ZLEN - 40)) / 40 : 0, nZ = zoneAt(d + (ZLEN - zt) + 1);
+    // sky layer (2D, behind the 3D canvas)
+    g = skyG; g.setTransform(skyCv._s || 1, 0, 0, skyCv._s || 1, 0, 0);
+    const SZ = zk > 0.5 ? nZ : Z; drawSky(SZ, d); g.fillStyle = SZ.sky[1]; g.fillRect(0, lay.hY + 3, W, H);
+    g = g0; g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const C = crewById(R ? (R.crew || S.sel) : S.sel);
+    try { World3D.frame({ run: R, d, t, lay, W, H, Z, nextZ: nZ, zk, crew: C, tone: TONES[C.tone] || TONES[0], zoneAt, pickBreed, raw }); }
+    catch (e) { console.error(e); USE3D = false; w3Cv.style.display = 'none'; skyCv.style.display = 'none'; }
+    if (R) {
+      drawSpray(R);
+      if (R.dash > 0) { const q = P(R.x, R.y + 0.6, 0); if (q) for (let i = 0; i < 2; i++) part(q.x + rnd(-10, 10), q.y, { col: 'rgba(150,220,255,0.9)', sp: 60, a: Math.PI / 2, up: -200, life: 0.4, size: 6, grav: 0 }); }
+      if (R.boss && Math.random() < 0.4) { const p = P(0, rnd(1, 5), R.boss.ob.z - d); if (p) part(p.x + rnd(-60, 60), p.y, { col: '#ffcf4a', sp: 30, a: -Math.PI / 2, up: 60, life: 0.7, size: 3, grav: -30 }); }
+    }
+  }
+
   // ---------- Main loop ----------
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+    if (!w3Tried) init3D();
     if (state === 'menu' || LISTS.includes(state)) menuDemo(dt);
     update(dt);
     Sound.music(COVER || Ads.busy ? null : state === 'run' ? (paused || !run || run.over ? null : 'run') : 'menu');
     buttons = [];
     g.setTransform(DPR, 0, 0, DPR, 0, 0);
-    drawWorld();
+    if (USE3D) draw3D(raw); else drawWorld();
     for (const p of parts) { g.globalAlpha = clamp(p.life / p.max, 0, 1); g.fillStyle = p.col; g.beginPath(); g.arc(p.x, p.y, p.size, 0, TAU); g.fill(); }
     g.globalAlpha = 1;
     for (const f of floats) { g.globalAlpha = clamp(f.life * 1.5, 0, 1); txt(f.s, f.x, f.y, f.size * lay.u, f.col); }
@@ -1543,5 +1573,5 @@
   requestAnimationFrame(frame);
 
   // test hook
-  window.__ss = { S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; }, CREW, BREEDS, perk, pickBreed, get trial() { return trial; }, AWARDS, goalsInit, get goalTab() { return goalTab; } };
+  window.__ss = { get USE3D() { return USE3D; }, S, get run() { return run; }, get state() { return state; }, set state(v) { state = v; }, press, laneTo, jump, step: (dt) => stepRun(dt), slide, newRun, endRun, upVal, get overInfo() { return overInfo; }, daily, get paused() { return paused; }, CREW, BREEDS, perk, pickBreed, get trial() { return trial; }, AWARDS, goalsInit, get goalTab() { return goalTab; } };
 })();
