@@ -34,7 +34,7 @@
     tor: new T.TorusGeometry(1, 0.25, 8, 20), dode: new T.DodecahedronGeometry(1, 0), oct: new T.OctahedronGeometry(1, 0)
   };
   // flame body: lathe profile (round bottom, pointy top)
-  G.flame = (() => { const pts = []; for (let i = 0; i <= 14; i++) { const a = i / 14; const y = a * 1.25; const r = Math.sin(Math.min(1, a * 1.9) * Math.PI * 0.5) * (1 - a) * 0.62 + (a < 0.3 ? 0 : 0); pts.push(new T.Vector2(Math.max(0.001, r), y)); } return new T.LatheGeometry(pts, 16); })();
+  G.flame = (() => { const pts = []; for (let i = 0; i <= 14; i++) { const a = i / 14; const y = a * 1.25; const r = Math.sin(Math.min(1, a * 1.9) * Math.PI * 0.5) * (1 - a) * 0.8 + (a < 0.3 ? 0 : 0); pts.push(new T.Vector2(Math.max(0.001, r), y)); } return new T.LatheGeometry(pts, 16); })();
   function canvasTex(w, h, draw, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new T.CanvasTexture(c); if (rep) { t.wrapS = t.wrapT = T.RepeatWrapping; } t.anisotropy = 4; return t; }
 
   // ---------- init ----------
@@ -71,13 +71,14 @@
   function setGfx(v) { gfx = v; store.set('gfx', v); Q = v === 'auto' ? guessQ() : Math.max(0, QN.indexOf(v)); applyQuality(); }
   let fAcc = 0, fN = 0, autoChecks = 0;
   function autoTune(raw) {
-    if (gfx !== 'auto' || Q === 0 || autoChecks > 6) return;
+    if (gfx !== 'auto' || Q === 0 || autoChecks > 6 || raw > 0.2 || document.hidden) return;
     fAcc += raw; fN++;
     if (fAcc >= 2.5) { const fps = fN / fAcc; fAcc = 0; fN = 0; autoChecks++; if (fps < 45) { Q--; applyQuality(); } }
   }
 
   // ---------- ground: grass, sidewalks, road (textures scroll with the distance) ----------
-  let road, walkL, walkR, grass, curbL, curbR, roadTex, walkTex, grassTex;
+  let road, walkL, walkR, grass, curbL, curbR, roadTex, walkTex, grassTex, lampN = 0, lampPole, lampArm, lampBulb;
+  const _o = new T.Object3D();
   function buildGround() {
     roadTex = canvasTex(256, 512, (c, w, h) => {
       c.fillStyle = '#5a6272'; c.fillRect(0, 0, w, h);
@@ -99,6 +100,14 @@
     const cg = new T.BoxGeometry(0.25, 0.16, L);
     curbL = new T.Mesh(cg, lam(0xeeeae0)); curbL.position.set(-(K.RW + 0.12), 0.06, walkL.position.z); curbL.receiveShadow = true;
     curbR = curbL.clone(); curbR.position.x = K.RW + 0.12; scene.add(curbL, curbR);
+    // street lamps along both sidewalks (instanced, scroll with the distance)
+    lampN = 12;
+    const pole = new T.CylinderGeometry(0.07, 0.09, 4.2, 6); pole.translate(0, 2.1, 0);
+    const arm = new T.BoxGeometry(0.9, 0.08, 0.08); arm.translate(-0.4, 4.15, 0);
+    lampPole = new T.InstancedMesh(pole, lam(0x4a5468), lampN); lampArm = new T.InstancedMesh(arm, lam(0x4a5468), lampN);
+    lampBulb = new T.InstancedMesh(new T.SphereGeometry(0.2, 10, 8), new T.MeshBasicMaterial({ color: 0xfff1c0 }), lampN);
+    for (const m of [lampPole, lampArm, lampBulb]) { m.frustumCulled = false; scene.add(m); }
+    lampPole.castShadow = true;
   }
   const _ca = new T.Color(), _cb = new T.Color(), BASE_ROAD = new T.Color('#5a6272'), BASE_WALK = new T.Color('#d8d2c4');
   function rel(c, b) { c.r = Math.min(1.6, c.r / b.r); c.g = Math.min(1.6, c.g / b.g); c.b = Math.min(1.6, c.b / b.b); }
@@ -110,6 +119,7 @@
     grass.material.color.setHex(mix(Z.ground, nextZ.ground));
     const fogC = mix(Z.sky[1], nextZ.sky[1]); scene.fog.color.setHex(fogC);
     const night = (Z.night ? 1 - k : 0) + (nextZ.night ? k : 0), lava = (Z.kind === 'rock' ? 1 - k : 0) + (nextZ.kind === 'rock' ? k : 0);
+    lampBulb.material.color.setRGB(1, 0.94 - night * 0.1, 0.75 - night * 0.35);
     hemi.intensity = 0.62 - night * 0.3; sun.intensity = 0.75 - night * 0.45; fill.intensity = 0.22 + night * 0.1;
     sun.color.setRGB(1, 0.96 - lava * 0.15, 0.88 - lava * 0.3); hemi.color.setRGB(1 - night * 0.35, 1 - night * 0.3, 1);
   }
@@ -124,6 +134,7 @@
     for (const sd of [-1, 1]) { g.add(mesh(G.sph, bas(0xffffff), sd * 0.15, 0.42, 0.5, 0, 0, 0, 0.09)); g.add(mesh(G.sph, bas(0x3a1204), sd * 0.15, 0.42, 0.57, 0, 0, 0, 0.05)); }
     const mouth = mesh(G.sph, bas(0x7a2004), 0, 0.3, 0.55, 0, 0, 0, 0.07, 0.04, 0.03); g.add(mouth);
     if (big) for (const sd of [-1, 1]) g.add(mesh(G.box, bas(0x7a2004), sd * 0.16, 0.55, 0.56, 0, 0, sd * 0.45, 0.2, 0.035, 0.03));
+    const gl = sprite(glowTex(), 2.2); gl.position.set(0, 0.55, -0.1); gl.material.depthWrite = false; gl.material.opacity = 0.75; g.add(gl);
     g.userData.layers = [o, m, i];
     return g;
   }
@@ -152,6 +163,7 @@
   function iconTex(key, draw) { if (!bubbleTex[key]) bubbleTex[key] = canvasTex(128, 128, (c, w, h) => draw(c, w, h)); return bubbleTex[key]; }
   function emojiTex(e, bg) { return iconTex('e' + e + bg, (c, w, h) => { if (bg) { c.fillStyle = bg; c.beginPath(); c.arc(64, 64, 58, 0, TAU); c.fill(); c.lineWidth = 8; c.strokeStyle = '#fff'; c.stroke(); } c.font = '72px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText(e, 64, 70); }); }
   function textTex(s, bg, fg) { return iconTex('t' + s + bg, (c) => { c.fillStyle = bg; c.beginPath(); c.arc(64, 64, 58, 0, TAU); c.fill(); c.lineWidth = 8; c.strokeStyle = '#fff'; c.stroke(); c.font = '900 64px "Trebuchet MS",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineWidth = 10; c.strokeStyle = '#8a5208'; c.strokeText(s, 64, 68); c.fillStyle = fg; c.fillText(s, 64, 68); }); }
+  function glowTex() { return iconTex('glow', (c, w, h) => { const gr = c.createRadialGradient(64, 64, 4, 64, 64, 64); gr.addColorStop(0, 'rgba(255,200,80,0.9)'); gr.addColorStop(0.4, 'rgba(255,130,40,0.45)'); gr.addColorStop(1, 'rgba(255,100,20,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); }); }
   function sprite(tex, s) { const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })); sp.scale.set(s, s, 1); return sp; }
   const carCols = [0x4a8aff, 0xff6a8a, 0x5ac86a, 0xffb03a, 0xb07aff, 0xe8e8f0];
   function model(kind, ob) {
@@ -336,6 +348,10 @@
     }
     zoneLook(Z, nextZ, zk);
     // scroll ground textures
+    { const per = 18, off = d % per; for (let i = 0; i < lampN; i++) { const sd = i % 2 ? 1 : -1, k = i >> 1, z = -(k * per * 1 + per - off + (sd > 0 ? per / 2 : 0)) + K.CD; const x = sd * (K.RW + 0.45);
+      _o.position.set(x, 0, z); _o.rotation.set(0, sd > 0 ? 0 : Math.PI, 0); _o.scale.set(1, 1, 1); _o.updateMatrix(); lampPole.setMatrixAt(i, _o.matrix); lampArm.setMatrixAt(i, _o.matrix);
+      _o.position.set(x - sd * 0.8, 4.05, z); _o.rotation.set(0, 0, 0); _o.updateMatrix(); lampBulb.setMatrixAt(i, _o.matrix); }
+      lampPole.instanceMatrix.needsUpdate = lampArm.instanceMatrix.needsUpdate = lampBulb.instanceMatrix.needsUpdate = true; }
     roadTex.offset.y = (d / 7.2) % 1; walkTex.offset.y = (d / 2.5) % 1; grassTex.offset.y = (d / 4) % 1;
     const seen = new Set();
     if (run) {
@@ -399,7 +415,7 @@
         for (let i = 0; i < n; i++) {
           const s = ((i / n) + t * 2.2) % 1, a = 1 - s;
           _v.set(a * a * _a.x + 2 * a * s * _m.x + s * s * _b.x, a * a * _a.y + 2 * a * s * _m.y + s * s * _b.y, a * a * _a.z + 2 * a * s * _m.z + s * s * _b.z);
-          const r = 0.07 + s * 0.13; _q.makeScale(r, r, r).setPosition(_v); sprayIM.setMatrixAt(i, _q);
+          const r = 0.11 + s * 0.2; _q.makeScale(r, r, r).setPosition(_v); sprayIM.setMatrixAt(i, _q);
         }
         sprayIM.instanceMatrix.needsUpdate = true;
       } else sprayIM.count = 0;

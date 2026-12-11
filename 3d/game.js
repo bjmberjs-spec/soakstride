@@ -673,7 +673,7 @@
     parts = parts.filter(p => p.life > 0);
     for (const f of floats) { f.y -= 40 * dt; f.life -= dt; }
     floats = floats.filter(f => f.life > 0);
-    if (state !== 'run' || paused || !run || run.over || Ads.busy) return;
+    if (state !== 'run' || paused || !run || run.over || Ads.busy || window.__freeze) return;
     stepRun(dt);
   }
   function stepRun(dt) {
