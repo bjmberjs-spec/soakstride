@@ -174,7 +174,7 @@
         g.add(mesh(G.cyl, lam(0xfff07a, { emissive: 0x5a4a00 }), 0, 0, 0.045, Math.PI / 2, 0, 0, 0.2, 0.01, 0.2)); g.userData.spin = true; break; }
       case 'fire': case 'boss': { const f = flameModel(kind === 'boss'); g.add(f); g.userData.flame = f; break; }
       case 'wfire': { const f = flameModel(false); g.add(f); g.userData.flame = f;
-        const glow = new T.Mesh(new T.PlaneGeometry(1.8, 1.6), bas(0xff8a2a, { transparent: true, opacity: 0.45, depthWrite: false })); glow.position.set(0, 0.4, 0); g.add(glow); g.userData.glow = glow; break; }
+        const glow = sprite(glowTex(), 2.6); glow.position.set(0, 0.5, 0); g.add(glow); g.userData.glow = glow; break; }
       case 'cat': break; // built per breed
       case 'cone': {
         g.add(mesh(G.box, lam(0xe8601a), 0, 0.03, 0, 0, 0, 0, 0.62, 0.06, 0.62));
@@ -260,8 +260,8 @@
     // windows (one merged mesh) on the facade facing the road
     const cols = Math.max(1, Math.floor(len / 2.2)), cw = len / cols, pos = [], colA = [];
     const lit = night ? [1, 0.88, 0.54] : [0.75, 0.9, 1], dark = night ? [0.16, 0.19, 0.31] : [0.54, 0.72, 0.85];
-    const quad = (z0, z1, y0, y1, c) => { const x = X - sd * 0.01; const v = [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z0], [x, y1, z1], [x, y0, z1]]; for (const p of v) { pos.push(p[0], p[1], p[2]); colA.push(c[0], c[1], c[2]); } };
-    for (const w of b.wins) { const z0 = -(w.c * cw + cw * 0.25), z1 = z0 - cw * 0.5, y0 = 1.4 + w.r * 2.6; quad(z0 + 0.06, z1 - 0.06, y0 - 0.06, y0 + 1.46, [1, 1, 1]); quad(z0, z1, y0, y0 + 1.4, w.lit ? lit : dark); }
+    const quad = (z0, z1, y0, y1, c, off) => { const x = X - sd * (off || 0.02); const v = [[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z0], [x, y1, z1], [x, y0, z1]]; for (const p of v) { pos.push(p[0], p[1], p[2]); colA.push(c[0], c[1], c[2]); } };
+    for (const w of b.wins) { const z0 = -(w.c * cw + cw * 0.25), z1 = z0 - cw * 0.5, y0 = 1.4 + w.r * 2.6; quad(z0 + 0.07, z1 - 0.07, y0 - 0.07, y0 + 1.47, night ? [0.55, 0.55, 0.65] : [1, 1, 1], 0.015); quad(z0, z1, y0, y0 + 1.4, w.lit ? lit : dark, 0.04); }
     if (b.kind === 'house' || b.kind === 'ware') { const z0 = -len * 0.45, z1 = z0 - (b.kind === 'ware' ? 2.4 : 1.1), h = b.kind === 'ware' ? 2.6 : 2.1; quad(z0, z1, 0, h, b.kind === 'ware' ? [0.48, 0.5, 0.56] : [0.54, 0.35, 0.23]); }
     if (pos.length) {
       const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(colA, 3));
@@ -378,7 +378,7 @@
           case 'wfire': {
             m.position.set(ob.side * (K.FX - 0.05), ob.y - 0.3, -z); m.rotation.y = -ob.side * Math.PI / 2;
             flick(u.flame, t, ob.seed, ob.size * (0.45 + 0.55 * Math.max(0, Math.min(1, ob.hp / ob.maxhp))), ob.wet > 0);
-            u.glow.position.z = 0.03; u.flame.rotation.y = ob.side * Math.PI / 3; if (u.peek) { u.peek.position.set(-0.8, -0.05, 0.35); u.peek.rotation.y = ob.side * Math.PI / 3; }
+            u.glow.position.z = 0.25; u.flame.rotation.y = ob.side * Math.PI / 3; if (u.peek) { u.peek.position.set(-0.8, -0.05, 0.35); u.peek.rotation.y = ob.side * Math.PI / 3; }
             break; }
           case 'cat': { const jy = ob.jump > 0 ? Math.sin(ob.jump * Math.PI) * 2.2 : Math.abs(Math.sin(t * 5 + ob.seed)) * 0.08; m.position.y = jy; u.cat.rotation.y = Math.sin(t * 2 + ob.seed) * 0.4; if (u.cat.userData.tail) u.cat.userData.tail.rotation.z = Math.sin(t * 6 + ob.seed) * 0.4; u.heart.position.y = 1.25 + Math.sin(t * 3) * 0.06; break; }
           case 'barrier': { const on = Math.sin(t * 8) > 0; u.lights[0].material = on ? bas(0xffd23a) : bas(0x8a6a10); u.lights[1].material = u.lights[0].material; break; }
